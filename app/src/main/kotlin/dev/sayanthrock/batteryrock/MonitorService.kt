@@ -12,6 +12,9 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 
 /**
@@ -124,12 +127,20 @@ class MonitorService : Service() {
             this,
             0,
             Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val eta = snapshot.chargeTimeRemainingMs?.takeIf { snapshot.isCharging }?.let {
+            val mins = (it / 60_000L).toInt()
+            " · Full in about ${mins / 60} h ${mins % 60} min"
+        } ?: ""
+        val watts = snapshot.wattage?.takeIf { snapshot.isCharging }?.let {
+            " · ${"%.1f".format(it)} W" + if (it >= 10f) " fast charging" else ""
+        } ?: ""
         return NotificationCompat.Builder(this, CHANNEL_MONITOR)
             .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
             .setContentTitle("Battery $levelText · ${snapshot.statusLabel}")
-            .setContentText("${snapshot.powerSourceLabel}$tempText")
+            .setContentText("${snapshot.powerSourceLabel}$tempText$eta$watts")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("${snapshot.powerSourceLabel}$tempText$eta$watts"))
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -142,7 +153,7 @@ class MonitorService : Service() {
             this,
             id,
             Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
@@ -151,6 +162,8 @@ class MonitorService : Service() {
             .setContentIntent(openIntent)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
             .build()
         getSystemService(NotificationManager::class.java)?.notify(id, notification)
     }
@@ -179,17 +192,80 @@ class MonitorService : Service() {
         private const val NOTIFICATION_ID = 1001
         private const val ALERT_CHARGE_ID = 1002
         private const val ALERT_TEMP_ID = 1003
+        private const val TEST_ID = 1004
+
+        fun notificationsAllowed(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(
+                    context, Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) return false
+            val manager = context.getSystemService(NotificationManager::class.java)
+                ?: return false
+            if (!manager.areNotificationsEnabled()) return false
+            val channel = manager.getNotificationChannel(CHANNEL_ALERTS)
+            return channel == null ||
+                channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        fun ensureChannels(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java)
+                ?: return
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_MONITOR, "Battery monitoring",
+                    NotificationManager.IMPORTANCE_LOW).apply {
+                    description = "Live battery level while monitoring is on"
+                }
+            )
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ALERTS, "Battery alerts",
+                    NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "Charge and temperature alerts you set"
+                    enableVibration(true)
+                }
+            )
+        }
+
+        /** Posts a real test alert so the user can prove notifications work. */
+        fun sendTestNotification(context: Context): Boolean {
+            ensureChannels(context)
+            if (!notificationsAllowed(context)) return false
+            val snapshot = BatterySnapshot.read(context)
+            val openIntent = PendingIntent.getActivity(
+                context, TEST_ID, Intent(context, MainActivity::class.java),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            val notification = NotificationCompat.Builder(context, CHANNEL_ALERTS)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Battery-Rock notifications work")
+                .setContentText(
+                    "Battery ${snapshot.levelPercent?.let { "$it%" } ?: "unknown"} · " +
+                        "${snapshot.statusLabel}. Charge and temperature alerts will arrive here."
+                )
+                .setStyle(NotificationCompat.BigTextStyle().bigText(
+                    "Battery ${snapshot.levelPercent?.let { "$it%" } ?: "unknown"} · " +
+                        "${snapshot.statusLabel}. Charge and temperature alerts will arrive here."
+                ))
+                .setContentIntent(openIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .build()
+            context.getSystemService(NotificationManager::class.java)
+                ?.notify(TEST_ID, notification)
+            return true
+        }
 
         /** Starts or stops the service to match the user's switches. */
-        fun sync(context: Context) {
+        fun sync(context: Context): Boolean {
             val prefs = Prefs(context)
             val shouldRun = prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled
             val intent = Intent(context, MonitorService::class.java)
-            if (shouldRun) {
-                context.startForegroundService(intent)
-            } else {
-                context.stopService(intent)
-            }
+            return runCatching {
+                if (shouldRun) context.startForegroundService(intent)
+                else context.stopService(intent)
+                true
+            }.getOrDefault(false)
         }
     }
 }

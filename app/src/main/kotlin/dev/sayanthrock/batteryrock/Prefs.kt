@@ -105,6 +105,30 @@ class Prefs(context: Context) {
     var widgetShowCurrent: Boolean
         get() = prefs.getBoolean("widget_show_current", false)
         set(value) { prefs.edit().putBoolean("widget_show_current", value).commit() }
+    var batteryIconStyle: String
+        get() = prefs.getString("battery_icon_style", "Ring") ?: "Ring"
+        set(value) { prefs.edit().putString("battery_icon_style", value).commit() }
+    var widgetShowEta: Boolean
+        get() = prefs.getBoolean("widget_show_eta", true)
+        set(value) { prefs.edit().putBoolean("widget_show_eta", value).commit() }
+    var widgetShowFast: Boolean
+        get() = prefs.getBoolean("widget_show_fast", true)
+        set(value) { prefs.edit().putBoolean("widget_show_fast", value).commit() }
+    var widgetGradient: Boolean
+        get() = prefs.getBoolean("widget_gradient", true)
+        set(value) { prefs.edit().putBoolean("widget_gradient", value).commit() }
+    var widgetBgImage: Boolean
+        get() = prefs.getBoolean("widget_bg_image", false)
+        set(value) { prefs.edit().putBoolean("widget_bg_image", value).commit() }
+    var widgetBgZoom: Int
+        get() = prefs.getInt("widget_bg_zoom", 100)
+        set(value) { prefs.edit().putInt("widget_bg_zoom", value).commit() }
+    var widgetBgX: Int
+        get() = prefs.getInt("widget_bg_x", 0)
+        set(value) { prefs.edit().putInt("widget_bg_x", value).commit() }
+    var widgetBgY: Int
+        get() = prefs.getInt("widget_bg_y", 0)
+        set(value) { prefs.edit().putInt("widget_bg_y", value).commit() }
     var widgetShowCapacity: Boolean
         get() = prefs.getBoolean("widget_show_capacity", false)
         set(value) { prefs.edit().putBoolean("widget_show_capacity", value).commit() }
