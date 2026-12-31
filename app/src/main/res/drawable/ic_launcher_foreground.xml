@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Battery outline -->
+    <path
+        android:pathData="M30,38 h40 a6,6 0 0 1 6,6 v20 a6,6 0 0 1 -6,6 h-40 a6,6 0 0 1 -6,-6 v-20 a6,6 0 0 1 6,-6 z"
+        android:strokeWidth="5"
+        android:strokeColor="#A7F3C5"
+        android:fillColor="#00000000" />
+    <!-- Battery cap -->
+    <path
+        android:pathData="M80,47 h4 a4,4 0 0 1 4,4 v6 a4,4 0 0 1 -4,4 h-4 z"
+        android:fillColor="#A7F3C5" />
+    <!-- Lightning bolt -->
+    <path
+        android:pathData="M54,42 L42,58 h8 L46,68 L62,50 h-9 z"
+        android:fillColor="#FFD54F" />
+</vector>

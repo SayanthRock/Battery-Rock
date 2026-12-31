@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Battery-Rock</string>
-    <string name="module_description">Get your actual battery capacity in mAh, track health degradation over time, measure real charging current, monitor temperature and see everything on an always-on display or homescreen widget. Battery Rock builds on top of Android to give you the full picture.</string>
+    <string name="widget_name">Battery-Rock battery</string>
+    <string name="module_description">Optional, off-by-default hooks that reduce idle drain from telemetry packages. Every hook has its own on/off switch in Battery-Rock Settings.</string>
 </resources>

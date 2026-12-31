@@ -1,5 +1,4 @@
 plugins {
-    alias(libs.plugins.ksp)
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
@@ -11,23 +10,20 @@ android {
 
     defaultConfig {
         applicationId = "dev.sayanthrock.batteryrock"
-        minSdk = 31
+        minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.1.1"
+        versionCode = 20
+        versionName = "2.0.0"
     }
 
     buildTypes {
-        debug {
-            isMinifyEnabled = false
-            isShrinkResources = false
-        }
-
         release {
+            // No release keystore is stored in this repository. The release
+            // build type is signed with the debug key so CI can produce an
+            // installable test APK; the owner must add a real keystore
+            // (GitHub Secrets) before publishing anywhere.
             signingConfig = signingConfigs.getByName("debug")
-            isDebuggable = false
             isMinifyEnabled = false
-            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -35,9 +31,15 @@ android {
         }
     }
 
-    lint {
-        abortOnError = false
-        checkReleaseBuilds = false
+    // The rewritten app lives in src/main/kotlin. The old src/main/java
+    // tree is excluded from compilation until its files are deleted from
+    // the repository (the GitHub App used for this rewrite has no
+    // workflows permission, so the one-time cleanup workflow that deletes
+    // the old tree cannot be pushed yet).
+    sourceSets {
+        getByName("main") {
+            java.setSrcDirs(listOf("src/main/kotlin"))
+        }
     }
 
     buildFeatures {
@@ -61,34 +63,17 @@ android {
     }
 }
 
-kotlin {
-    jvmToolchain(17)
-}
-
 dependencies {
-    compileOnly(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
-
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.ui)
     implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
     implementation(libs.androidx.material3)
-    implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
-    implementation(libs.accompanist.drawablepainter)
-    debugImplementation(libs.androidx.ui.tooling)
+    implementation(libs.androidx.material.icons.extended)
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.work.runtime.ktx)
-    implementation("com.google.code.gson:gson:2.10.1")
-
-    compileOnly("de.robv.android.xposed:api:82")
+    // LSPosed/Xposed API stubs: compile-time only, never packaged.
+    // The real classes are provided by LSPosed at runtime.
+    compileOnly(project(":xposed-api"))
 }

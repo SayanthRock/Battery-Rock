@@ -1,19 +1,12 @@
 *.iml
-.gradle
-/local.properties
-/.idea
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+.gradle/
 local.properties
-
-# Signing keystore – never commit
-*.jks
-*.keystore
-
-# Xposed API jar – download separately
-app/libs/api-82.jar
-app/libs/*.jar
+/.idea/
+build/
 app/build/
+xposed-api/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.keystore
+*.jks
