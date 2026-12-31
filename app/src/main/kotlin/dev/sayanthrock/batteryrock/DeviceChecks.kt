@@ -21,6 +21,59 @@ import android.os.SystemClock
  *  the system Settings screens each card opens. */
 object DeviceChecks {
 
+    /** Brand family from Build fields (real device data). */
+    fun brandFamily(): String {
+        val b = (Build.BRAND + " " + Build.MANUFACTURER).lowercase()
+        return when {
+            listOf("oppo", "realme", "oneplus", "oplus").any { it in b } ->
+                "OPPO / realme / OnePlus (ColorOS family)"
+            "samsung" in b -> "Samsung (One UI)"
+            listOf("xiaomi", "redmi", "poco").any { it in b } ->
+                "Xiaomi / Redmi / POCO (HyperOS/MIUI)"
+            listOf("vivo", "iqoo").any { it in b } -> "vivo / iQOO (Funtouch/OriginOS)"
+            "motorola" in b || "moto" in b -> "Motorola"
+            "google" in b -> "Google Pixel"
+            "nothing" in b -> "Nothing"
+            listOf("honor", "huawei").any { it in b } -> "HONOR / Huawei"
+            "sony" in b -> "Sony"
+            "asus" in b -> "ASUS"
+            listOf("infinix", "tecno", "itel").any { it in b } ->
+                "Infinix / Tecno / itel"
+            else -> "Unknown brand (${Build.BRAND})"
+        }
+    }
+
+    /** Per-brand background/charging guidance. Guidance only; Battery-Rock
+     *  reads the same real Android battery data on every brand and never
+     *  claims a brand feature the phone did not report. */
+    fun brandGuidance(): String = when {
+        brandFamily().startsWith("OPPO") ->
+            "VOOC/SUPERVOOC/Warp fast charging is shown only when the phone " +
+            "reports it or measured watts prove it. Allow autostart and set " +
+            "battery use to unrestricted so alerts keep working."
+        brandFamily().startsWith("Samsung") ->
+            "Super Fast Charging is shown from measured watts. In Settings → " +
+            "Battery → Background usage limits, keep Battery-Rock out of " +
+            "sleeping apps."
+        brandFamily().startsWith("Xiaomi") ->
+            "HyperCharge/Turbo charging is shown from measured watts. Allow " +
+            "autostart and set battery saver to No restrictions for alerts."
+        brandFamily().startsWith("vivo") ->
+            "FlashCharge is shown from measured watts. Allow autostart and " +
+            "background power use for alerts."
+        brandFamily().startsWith("Google") ->
+            "Adaptive charging is a system feature; Battery-Rock shows real " +
+            "watts/voltage and alerts as Android reports them."
+        brandFamily().startsWith("HONOR") ->
+            "SuperCharge is shown from measured watts. Allow manual manage / " +
+            "autostart in battery settings for alerts."
+        else ->
+            "Battery-Rock shows real voltage, current and watts as Android " +
+            "reports them; anything the phone does not report is Unknown. " +
+            "Allow background use for alerts."
+    }
+
+
     fun isPowerSaveMode(context: Context): Boolean = runCatching {
         context.getSystemService(PowerManager::class.java)?.isPowerSaveMode ?: false
     }.getOrDefault(false)

@@ -30,11 +30,41 @@ data class BatterySnapshot(
     val energyCounterWh: Float? = null,
     val batteryLow: Boolean? = null,
     val levelRaw: Int? = null,
-    val scaleRaw: Int? = null
+    val scaleRaw: Int? = null,
+    /** Vendor fast-charge evidence from battery intent extras, if any. */
+    val vendorFastCharge: String? = null
 ) {
     val isCharging: Boolean
         get() = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-            status == BatteryManager.BATTERY_STATUS_FULL
+            status == BatteryManager.BATTERY_STATUS_FULL ||
+            // realme/ColorOS sometimes reports NOT_CHARGING while plugged
+            // in and actually charging; plugged + not discharging counts.
+            (plugged != 0 &&
+                status != BatteryManager.BATTERY_STATUS_DISCHARGING)
+
+    /**
+     * Charger label from real evidence only. "Official" is shown only
+     * when the phone itself reports VOOC/SUPERVOOC (vendor extras) or
+     * measured power is in the official fast-charge range on AC;
+     * otherwise the type is honestly Unknown.
+     */
+    val chargerLabel: String
+        get() {
+            if (plugged == 0) return "On battery"
+            vendorFastCharge?.let { return it }
+            val w = wattage
+            return when {
+                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 25f ->
+                    "SUPERVOOC-range fast charging (${"%.0f".format(w)} W measured)"
+                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 18f ->
+                    "VOOC-range fast charging (${"%.0f".format(w)} W measured)"
+                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 10f ->
+                    "Fast charging (${"%.0f".format(w)} W measured)"
+                plugged == BatteryManager.BATTERY_PLUGGED_AC ->
+                    "AC charger (official type unknown)"
+                else -> powerSourceLabel
+            }
+        }
 
     val statusLabel: String
         get() = when (status) {
@@ -70,7 +100,7 @@ data class BatterySnapshot(
     val wattage: Float?
         get() {
             val v = voltageV ?: return null
-            val ma = currentMa ?: return null
+            val ma = currentMa?.takeIf { it != 0 } ?: currentAverageMa ?: return null
             if (ma == 0) return null
             return v * abs(ma) / 1000f
         }
@@ -88,7 +118,60 @@ data class BatterySnapshot(
 
             val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 ?: Int.MIN_VALUE
-            val voltageMv = intent?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1) ?: -1
+            // Voltage: EXTRA_VOLTAGE is millivolts on stock Android, but
+            // some realme/ColorOS builds report microvolts or use vendor
+            // keys. Normalise by magnitude; Unknown only if none given.
+            val voltageRaw = listOf(
+                BatteryManager.EXTRA_VOLTAGE, "voltage_now", "battery_voltage",
+                "vol_now", "batt_vol"
+            ).firstNotNullOfOrNull { key ->
+                intent?.extras?.get(key)?.let { v ->
+                    when (v) {
+                        is Int -> v.takeIf { it > 0 }
+                        is Long -> v.takeIf { it > 0 }?.toInt()
+                        is String -> v.toIntOrNull()?.takeIf { it > 0 }
+                        else -> null
+                    }
+                }
+            } ?: -1
+            val voltageV = when {
+                voltageRaw <= 0 -> null
+                voltageRaw > 100_000 -> voltageRaw / 1_000_000f // microvolts
+                voltageRaw > 100 -> voltageRaw / 1000f          // millivolts
+                else -> voltageRaw.toFloat()                    // already volts
+            }?.takeIf { it in 2f..6f }
+
+            // Vendor fast-charge evidence: scan battery extras for
+            // VOOC/SUPERVOOC/fast-charge flags realme/OPPO may include.
+            val vendorFastCharge: String? = intent?.extras?.keySet()?.let { keys ->
+                val hits = keys.filter { k ->
+                    val lk = k.lowercase()
+                    listOf("vooc", "supervooc", "fast_charge", "fastcharge",
+                        "quick_charge", "charger_type", "charge_type",
+                        "oplus_chg", "flash_charge", "warp", "dash_charge").any { lk.contains(it) }
+                }
+                val active = hits.any { k ->
+                    when (val v = intent.extras?.get(k)) {
+                        is Boolean -> v
+                        is Int -> v != 0
+                        is String -> v.isNotBlank() &&
+                            v.lowercase() !in setOf("0", "false", "none", "unknown")
+                        else -> false
+                    }
+                }
+                if (!active) null else {
+                    val text = hits.joinToString(" ") {
+                        "$it=${intent.extras?.get(it)}"
+                    }.lowercase()
+                    when {
+                        "supervooc" in text -> "SUPERVOOC official fast charging"
+                        "vooc" in text -> "VOOC official fast charging"
+                        "warp" in text -> "Warp official fast charging"
+                        "dash" in text -> "Dash official fast charging"
+                        else -> "Official fast charging (phone reported)"
+                    }
+                }
+            }
 
             val currentUa = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
                 ?: Int.MIN_VALUE
@@ -125,7 +208,7 @@ data class BatterySnapshot(
                 ) ?: BatteryManager.BATTERY_HEALTH_UNKNOWN,
                 plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0,
                 temperatureC = if (tempTenths == Int.MIN_VALUE) null else tempTenths / 10f,
-                voltageV = if (voltageMv > 0) voltageMv / 1000f else null,
+                voltageV = voltageV,
                 currentMa = if (currentUa == Int.MIN_VALUE) null else currentUa / 1000,
                 chargeCounterMah = if (chargeCounterUah == Int.MIN_VALUE || chargeCounterUah <= 0) {
                     null
@@ -143,7 +226,8 @@ data class BatterySnapshot(
                 batteryLow = if (intent?.hasExtra(BatteryManager.EXTRA_BATTERY_LOW) == true)
                     intent.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) else null,
                 levelRaw = level.takeIf { it >= 0 },
-                scaleRaw = scale.takeIf { it > 0 }
+                scaleRaw = scale.takeIf { it > 0 },
+                vendorFastCharge = vendorFastCharge
             )
         }
     }

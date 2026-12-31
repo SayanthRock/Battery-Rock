@@ -18,6 +18,12 @@ import android.media.AudioAttributes
 import android.media.RingtoneManager
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.graphics.drawable.IconCompat
+import android.graphics.PixelFormat
+import android.provider.Settings
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.ImageView
 
 /**
  * Optional monitoring. Event-driven only: it wakes on battery-change
@@ -29,6 +35,19 @@ class MonitorService : Service() {
 
     private lateinit var prefs: Prefs
     private var receiverRegistered = false
+    private var overlayView: ImageView? = null
+    private var animFrame = 0
+    private val animHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val animRunnable = object : Runnable {
+        override fun run() {
+            animFrame++
+            updateOverlay(BatterySnapshot.read(this@MonitorService))
+            val snap = BatterySnapshot.read(this@MonitorService)
+            if (prefs.statusOverlay && prefs.statusChargingAnim && snap.isCharging) {
+                animHandler.postDelayed(this, 700)
+            }
+        }
+    }
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -58,7 +77,7 @@ class MonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // If the system kills us, only restart when the user left
         // monitoring (or an alert) switched on.
-        return if (prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled) {
+        return if (prefs.monitoring || prefs.statusNotifIcon || prefs.statusOverlay || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled) {
             START_STICKY
         } else {
             stopSelf()
@@ -67,6 +86,8 @@ class MonitorService : Service() {
     }
 
     override fun onDestroy() {
+        animHandler.removeCallbacks(animRunnable)
+        removeOverlay()
         if (receiverRegistered) {
             runCatching { unregisterReceiver(batteryReceiver) }
             receiverRegistered = false
@@ -84,6 +105,71 @@ class MonitorService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager?.notify(NOTIFICATION_ID, buildNotification(snapshot))
         BatteryWidgetProvider.updateAll(this)
+        updateOverlay(snapshot)
+        animHandler.removeCallbacks(animRunnable)
+        if (prefs.statusOverlay && prefs.statusChargingAnim && snapshot.isCharging) {
+            animHandler.postDelayed(animRunnable, 700)
+        }
+    }
+
+    /**
+     * Optional pill drawn over the top-right status bar area. This is an
+     * overlay, not a replacement of the system icon: without root Android
+     * does not allow replacing that icon. Needs "display over other apps".
+     */
+    private fun updateOverlay(snapshot: BatterySnapshot) {
+        if (!prefs.statusOverlay || !Settings.canDrawOverlays(this)) {
+            removeOverlay(); return
+        }
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        val density = resources.displayMetrics.density
+        val scale = prefs.statusSize / 100f
+        val wPx = (76 * density * scale).toInt().coerceAtLeast(40)
+        val hPx = (26 * density * scale).toInt().coerceAtLeast(16)
+        val bmp = StatusIcon.render(
+            prefs.statusStyle, prefs.statusColor, snapshot.levelPercent,
+            snapshot.isCharging, prefs.statusShowPercent,
+            prefs.statusChargingAnim, animFrame, wPx * 2, hPx * 2
+        )
+        runCatching {
+            val existing = overlayView
+            if (existing == null) {
+                val view = ImageView(this).apply {
+                    setImageBitmap(bmp)
+                    setBackgroundColor(android.graphics.Color.argb(160, 0, 0, 0))
+                    setPadding(6, 2, 6, 2)
+                }
+                val params = WindowManager.LayoutParams(
+                    wPx, hPx,
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.END
+                    x = (8 * density).toInt(); y = (2 * density).toInt()
+                }
+                wm.addView(view, params)
+                overlayView = view
+            } else {
+                existing.setImageBitmap(bmp)
+                val params = existing.layoutParams as WindowManager.LayoutParams
+                if (params.width != wPx || params.height != hPx) {
+                    params.width = wPx; params.height = hPx
+                    wm.updateViewLayout(existing, params)
+                }
+            }
+        }.onFailure { overlayView = null }
+    }
+
+    private fun removeOverlay() {
+        overlayView?.let { view ->
+            runCatching {
+                getSystemService(WindowManager::class.java)?.removeView(view)
+            }
+        }
+        overlayView = null
     }
 
     private fun checkAlerts(snapshot: BatterySnapshot) {
@@ -197,8 +283,23 @@ class MonitorService : Service() {
         val watts = snapshot.wattage?.takeIf { snapshot.isCharging }?.let {
             " · ${"%.1f".format(it)} W" + if (it >= 10f) " fast charging" else ""
         } ?: ""
-        return NotificationCompat.Builder(this, CHANNEL_MONITOR)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+        val builder = NotificationCompat.Builder(this, CHANNEL_MONITOR)
+        if (prefs.statusNotifIcon) {
+            // Custom icon shown by Android in the status bar as this
+            // notification's icon. It sits beside, not instead of, the
+            // system battery icon.
+            builder.setSmallIcon(IconCompat.createWithBitmap(
+                StatusIcon.render(
+                    prefs.statusStyle, prefs.statusColor,
+                    snapshot.levelPercent, snapshot.isCharging,
+                    prefs.statusShowPercent, prefs.statusChargingAnim,
+                    animFrame, 144, 72
+                )
+            ))
+        } else {
+            builder.setSmallIcon(android.R.drawable.ic_lock_idle_charging)
+        }
+        return builder
             .setContentTitle("Battery $levelText · ${snapshot.statusLabel}")
             .setContentText("${snapshot.powerSourceLabel}$tempText$eta$watts")
             .setStyle(NotificationCompat.BigTextStyle().bigText("${snapshot.powerSourceLabel}$tempText$eta$watts"))
@@ -325,7 +426,7 @@ class MonitorService : Service() {
         /** Starts or stops the service to match the user's switches. */
         fun sync(context: Context): Boolean {
             val prefs = Prefs(context)
-            val shouldRun = prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled
+            val shouldRun = prefs.monitoring || prefs.statusNotifIcon || prefs.statusOverlay || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled
             val intent = Intent(context, MonitorService::class.java)
             return runCatching {
                 if (shouldRun) context.startForegroundService(intent)

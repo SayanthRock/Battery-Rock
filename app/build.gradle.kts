@@ -12,8 +12,8 @@ android {
         applicationId = "dev.sayanthrock.batteryrock"
         minSdk = 29
         targetSdk = 35
-        versionCode = 25
-        versionName = "2.0.5"
+        versionCode = 26
+        versionName = "2.0.6"
     }
 
     buildTypes {

@@ -10,7 +10,12 @@ import android.content.IntentFilter
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -34,6 +39,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.core.app.NotificationCompat
 
 /**
@@ -64,20 +72,64 @@ class ChargingActivity : ComponentActivity() {
                     context.registerReceiver(receiver, filter)
                     onDispose { runCatching { context.unregisterReceiver(receiver) } }
                 }
+                val prefs = remember { Prefs(context) }
+                val style = prefs.lockStyle
+                val reduced = prefs.lockReducedMotion
+                val level = snapshot.levelPercent ?: 0
+                val animated by animateFloatAsState(
+                    targetValue = level.toFloat(),
+                    animationSpec = tween(if (reduced) 0 else 900),
+                    label = "lockLevel")
                 Surface(Modifier.fillMaxSize(), color = Color.Black) {
                     Column(
                         Modifier.fillMaxSize()
-                            .background(Brush.verticalGradient(listOf(Color(0xFF062B16), Color.Black)))
+                            .background(Brush.verticalGradient(
+                                listOf(Color(0xFF062B16), Color.Black)))
                             .padding(28.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Text(snapshot.levelPercent?.let { "$it%" } ?: "--%",
-                            style = MaterialTheme.typography.displayLarge,
-                            fontWeight = FontWeight.Bold, color = Color.White)
-                        Spacer(Modifier.height(10.dp))
-                        Text("▲ Charging · ${snapshot.powerSourceLabel}",
-                            style = MaterialTheme.typography.titleLarge, color = Color(0xFF97F5AB))
+                        if (style == "Ring") {
+                            Box(contentAlignment = Alignment.Center) {
+                                Canvas(Modifier.size(260.dp)) {
+                                    drawArc(Color(0xFF1E4630), -90f, 360f, false,
+                                        style = Stroke(18f, cap = StrokeCap.Round))
+                                    drawArc(Color(0xFF2ECC71), -90f,
+                                        animated * 3.6f, false,
+                                        style = Stroke(18f, cap = StrokeCap.Round))
+                                }
+                                Text("${animated.toInt()}%",
+                                    fontSize = 64.sp, fontWeight = FontWeight.Bold,
+                                    color = Color.White)
+                            }
+                        } else {
+                            Text("${animated.toInt()}%",
+                                fontSize = if (style == "Minimal") 72.sp else 96.sp,
+                                fontWeight = FontWeight.Bold, color = Color.White)
+                            if (style == "Wave") {
+                                Spacer(Modifier.height(12.dp))
+                                Canvas(Modifier.size(width = 260.dp, height = 18.dp)) {
+                                    drawRoundRect(Color(0xFF1E4630),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18f, 18f))
+                                    drawRoundRect(Color(0xFF2ECC71),
+                                        size = androidx.compose.ui.geometry.Size(
+                                            size.width * animated / 100f, size.height),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(18f, 18f))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                        Text("▲ ${snapshot.chargerLabel}",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Color(0xFF97F5AB))
+                        Spacer(Modifier.height(8.dp))
+                        Text(listOfNotNull(
+                            snapshot.voltageV?.let { "%.2f V".format(it) },
+                            snapshot.currentMa?.let { "${kotlin.math.abs(it)} mA" },
+                            snapshot.wattage?.let { "%.1f W".format(it) },
+                            snapshot.temperatureC?.let { "%.1f°C".format(it) }
+                        ).joinToString(" · ").ifEmpty { "Voltage/current: Unknown" },
+                            style = MaterialTheme.typography.bodyLarge, color = Color.White)
                         snapshot.chargeTimeRemainingMs?.let {
                             Spacer(Modifier.height(8.dp))
                             Text("Full in about ${it / 60_000} min",

@@ -663,7 +663,7 @@ private fun HomeScreen(
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        snapshot.powerSourceLabel,
+                        snapshot.chargerLabel,
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
@@ -2942,6 +2942,18 @@ private fun LockScreenCard(prefs: Prefs) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SwitchRow("Charging screen", "Large animated percentage over the lock screen when plugged in.", on) {
                 on = it; prefs.lockScreenAnimEnabled = it }
+            var lockStyle by remember { mutableStateOf(prefs.lockStyle) }
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                listOf("Ring", "Wave", "Minimal").forEachIndexed { index, name ->
+                    SegmentedButton(selected = lockStyle == name,
+                        onClick = { lockStyle = name; prefs.lockStyle = name },
+                        shape = SegmentedButtonDefaults.itemShape(index, 3)
+                    ) { Text(name, maxLines = 1) }
+                }
+            }
+            var lockReduced by remember { mutableStateOf(prefs.lockReducedMotion) }
+            SwitchRow("Reduced motion", "No count-up animation on the charging screen.",
+                lockReduced) { lockReduced = it; prefs.lockReducedMotion = it }
             Text("Honest Android limit: no app can replace the real lock screen. " +
                 "Battery-Rock shows its charging screen over it. On Android 14+, " +
                 "if it does not appear, allow full-screen notifications for Battery-Rock below.",
@@ -3173,6 +3185,113 @@ private fun SettingsScreen(
                 }
             }
         }
+
+        item { SectionTitle("Permissions check") }
+        item {
+            var permRefresh by remember { mutableIntStateOf(0) }
+            val notifOk = remember(permRefresh) { MonitorService.notificationsAllowed(context) }
+            val usageOk = remember(permRefresh) { DeviceChecks.hasUsageAccess(context) }
+            val overlayOk = remember(permRefresh) { Settings.canDrawOverlays(context) }
+            val battOptOk = remember(permRefresh) {
+                DeviceChecks.isIgnoringBatteryOptimizations(context) }
+            Card(colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(DeviceChecks.brandFamily() + " · " +
+                        Build.MANUFACTURER + " " + Build.MODEL,
+                        fontWeight = FontWeight.SemiBold)
+                    Text(DeviceChecks.brandGuidance(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Only permissions Battery-Rock actually uses. " +
+                        "Photo/video/sound pickers need no storage permission. " +
+                        "Alerts are event-driven, so no exact-alarm permission is needed.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    @Composable
+                    fun PermRow(title: String, ok: Boolean, action: () -> Unit) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(title, fontWeight = FontWeight.SemiBold)
+                                Text(if (ok) "Allowed ✓" else "Not allowed",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(onClick = action) {
+                                Text(if (ok) "Open" else "Allow") }
+                        }
+                    }
+                    PermRow("Notifications (alerts + status icon)", notifOk) {
+                        if (!notifOk) permissionLauncher()
+                        else DeviceChecks.openSettings(context,
+                            Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    }
+                    PermRow("Usage access (most-used apps)", usageOk) {
+                        DeviceChecks.openSettings(context,
+                            Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                    }
+                    PermRow("Display over other apps (overlay pill)", overlayOk) {
+                        runCatching { context.startActivity(Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + context.packageName))) }
+                    }
+                    PermRow("Battery optimisation off (background alerts)", battOptOk) {
+                        runCatching { context.startActivity(Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + context.packageName))) }
+                            .onFailure { DeviceChecks.openSettings(context,
+                                Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("realme/OPPO autostart", fontWeight = FontWeight.SemiBold)
+                            Text("ColorOS may stop background alerts. Allow autostart " +
+                                "for Battery-Rock, and set its battery use to unrestricted.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = {
+                            val opened = listOf(
+                                "com.coloros.safecenter" to
+                                    "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+                                "com.oplus.safecenter" to
+                                    "com.oplus.safecenter.permission.startup.StartupAppListActivity",
+                                "com.coloros.safecenter" to
+                                    "com.coloros.safecenter.startupapp.StartupAppListActivity"
+                            ).any { (pkg, cls) -> runCatching {
+                                context.startActivity(Intent().setClassName(pkg, cls)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+                            }.getOrDefault(false) }
+                            if (!opened) DeviceChecks.openSettings(context,
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        }) { Text("Open") }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Home-screen widget", fontWeight = FontWeight.SemiBold)
+                            Text("Pin request, or long-press home screen → Widgets.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        OutlinedButton(onClick = {
+                            val manager = AppWidgetManager.getInstance(context)
+                            val added = runCatching {
+                                manager.isRequestPinAppWidgetSupported &&
+                                    manager.requestPinAppWidget(ComponentName(
+                                        context, BatteryWidgetProvider::class.java),
+                                        null, null)
+                            }.getOrDefault(false)
+                            if (!added) android.widget.Toast.makeText(context,
+                                "Long-press your home screen, then Widgets → Battery-Rock",
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }) { Text("Add") }
+                    }
+                    TextButton(onClick = { permRefresh++ }) {
+                        Text("Check permissions again") }
+                }
+            }
+        }
         item { SectionTitle("Appearance") }
         item {
             Card(
@@ -3330,9 +3449,8 @@ private fun SettingsScreen(
                         "Honest limit: without root, Android does not let any " +
                             "app change the system status-bar battery icon. " +
                             "With root/LSPosed a SystemUI hook could, but " +
-                            "Battery-Rock does not hook SystemUI because it can " +
-                            "break calls and notifications; use your phone's " +
-                            "theme/status-bar settings for that instead.",
+                            "Use the Status bar battery icon section below for the " +
+                            "notification-icon and overlay routes instead.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -3345,6 +3463,118 @@ private fun SettingsScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Open system battery settings") }
+                }
+            }
+        }
+
+        item { SectionTitle("Status bar battery icon") }
+        item {
+            var stStyle by remember { mutableStateOf(prefs.statusStyle) }
+            var stColor by remember { mutableStateOf(prefs.statusColor) }
+            var stSize by remember { mutableIntStateOf(prefs.statusSize) }
+            var stPercent by remember { mutableStateOf(prefs.statusShowPercent) }
+            var stAnim by remember { mutableStateOf(prefs.statusChargingAnim) }
+            var stNotif by remember { mutableStateOf(prefs.statusNotifIcon) }
+            var stOverlay by remember { mutableStateOf(prefs.statusOverlay) }
+            val snap = remember { BatterySnapshot.read(context) }
+            fun stChanged() { MonitorService.sync(context) }
+            Card(colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "Honest limit: without root, Android does not let any app " +
+                        "replace the phone's own status-bar battery icon. " +
+                        "Battery-Rock gives you two real routes: (1) your custom " +
+                        "icon in the status bar as a notification icon, beside the " +
+                        "system icon; (2) an overlay pill drawn over the top-right " +
+                        "status bar. A SystemUI/LSPosed hook is not included " +
+                        "because it can break calls and notifications on some ROMs.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    // Live preview on a fake status bar strip
+                    Box(Modifier.fillMaxWidth()
+                        .background(androidx.compose.ui.graphics.Color.Black,
+                            RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text("9:41", color = androidx.compose.ui.graphics.Color.White)
+                            Image(
+                                bitmap = remember(stStyle, stColor, stPercent, stAnim) {
+                                    StatusIcon.render(stStyle, stColor,
+                                        snap.levelPercent ?: 72, snap.isCharging,
+                                        stPercent, stAnim, 1, 288, 96)
+                                }.asImageBitmap(),
+                                contentDescription = "Battery icon preview",
+                                modifier = Modifier.height((28 * stSize / 100).dp))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Style", style = MaterialTheme.typography.titleMedium)
+                    StatusIcon.STYLES.chunked(3).forEach { row ->
+                        Spacer(Modifier.height(6.dp))
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            row.forEachIndexed { index, name ->
+                                SegmentedButton(
+                                    selected = stStyle == name,
+                                    onClick = { stStyle = name; prefs.statusStyle = name; stChanged() },
+                                    shape = SegmentedButtonDefaults.itemShape(index, row.size)
+                                ) { Text(name, maxLines = 1) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Colour", style = MaterialTheme.typography.titleMedium)
+                    StatusIcon.COLORS.chunked(4).forEach { row ->
+                        Spacer(Modifier.height(6.dp))
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            row.forEachIndexed { index, name ->
+                                SegmentedButton(
+                                    selected = stColor == name,
+                                    onClick = { stColor = name; prefs.statusColor = name; stChanged() },
+                                    shape = SegmentedButtonDefaults.itemShape(index, row.size)
+                                ) { Text(name, maxLines = 1) }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Size $stSize%", style = MaterialTheme.typography.bodyLarge)
+                    Slider(value = stSize.toFloat(),
+                        onValueChange = { stSize = it.roundToInt() },
+                        onValueChangeFinished = { prefs.statusSize = stSize; stChanged() },
+                        valueRange = 60f..160f, steps = 9)
+                    SwitchRow("Show percentage", "Percentage inside/next to the icon.",
+                        stPercent) { stPercent = it; prefs.statusShowPercent = it; stChanged() }
+                    SwitchRow("Charging animation", "Bolt/fill animates while charging.",
+                        stAnim) { stAnim = it; prefs.statusChargingAnim = it; stChanged() }
+                    SwitchRow("Show in status bar (notification icon)",
+                        "Your custom icon appears in the status bar. Needs notifications allowed.",
+                        stNotif) {
+                        stNotif = it; prefs.statusNotifIcon = it
+                        if (it) permissionLauncher() else stChanged()
+                    }
+                    SwitchRow("Overlay pill over status bar",
+                        "Draws your icon over the top-right corner. Needs \"display over other apps\".",
+                        stOverlay) {
+                        stOverlay = it; prefs.statusOverlay = it; stChanged()
+                    }
+                    if (stOverlay && !Settings.canDrawOverlays(context)) {
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    Uri.parse("package:" + context.packageName)))
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Allow display over other apps")
+                        }
+                        Text("After allowing, come back here; the pill appears at the top-right.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }

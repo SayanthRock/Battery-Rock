@@ -87,6 +87,12 @@ class Prefs(context: Context) {
     var lastFullAlertLevel: Int
         get() = prefs.getInt("last_full_alert", -1)
         set(v) = prefs.edit().putInt("last_full_alert", v).apply()
+    var lockStyle: String
+        get() = prefs.getString("lock_style", "Ring") ?: "Ring"
+        set(v) = prefs.edit().putString("lock_style", v).apply()
+    var lockReducedMotion: Boolean
+        get() = prefs.getBoolean("lock_reduced_motion", false)
+        set(v) = prefs.edit().putBoolean("lock_reduced_motion", v).apply()
     var lockScreenAnimEnabled: Boolean
         get() = prefs.getBoolean("lock_screen_anim", false)
         set(v) = prefs.edit().putBoolean("lock_screen_anim", v).apply()
@@ -147,6 +153,29 @@ class Prefs(context: Context) {
     var widgetIconCorner: Int
         get() = prefs.getInt("widget_icon_corner", 50)
         set(v) = prefs.edit().putInt("widget_icon_corner", v).commit().let {}
+
+    // ---- Status-bar icon customisation ----
+    var statusStyle: String
+        get() = prefs.getString("status_style", "iPhone pill") ?: "iPhone pill"
+        set(v) = prefs.edit().putString("status_style", v).apply()
+    var statusColor: String
+        get() = prefs.getString("status_color", "Auto") ?: "Auto"
+        set(v) = prefs.edit().putString("status_color", v).apply()
+    var statusSize: Int
+        get() = prefs.getInt("status_size", 100)
+        set(v) = prefs.edit().putInt("status_size", v).apply()
+    var statusShowPercent: Boolean
+        get() = prefs.getBoolean("status_show_percent", true)
+        set(v) = prefs.edit().putBoolean("status_show_percent", v).apply()
+    var statusChargingAnim: Boolean
+        get() = prefs.getBoolean("status_charging_anim", true)
+        set(v) = prefs.edit().putBoolean("status_charging_anim", v).apply()
+    var statusNotifIcon: Boolean
+        get() = prefs.getBoolean("status_notif_icon", false)
+        set(v) = prefs.edit().putBoolean("status_notif_icon", v).apply()
+    var statusOverlay: Boolean
+        get() = prefs.getBoolean("status_overlay", false)
+        set(v) = prefs.edit().putBoolean("status_overlay", v).apply()
 
     var monitoring: Boolean
         get() = prefs.getBoolean(KEY_MONITORING, false)
