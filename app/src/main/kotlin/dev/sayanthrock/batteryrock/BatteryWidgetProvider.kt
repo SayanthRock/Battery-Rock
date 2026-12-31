@@ -184,7 +184,41 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                     else null
                 }.getOrNull()
             } else null
-            if (image != null) {
+            val preset = presetColors(prefs2.widgetDesignPreset)
+            if (image != null && preset != null) {
+                // Own image INSIDE the preset: preset gradient first,
+                // user's photo over it at the chosen strength, then a
+                // soft preset tint so the design still reads as preset.
+                val gradPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.alpha = alpha
+                    shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+                        preset, null, Shader.TileMode.CLAMP)
+                }
+                canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, gradPaint)
+                val scale = maxOf(w.toFloat() / image.width, h.toFloat() / image.height) *
+                    (zoomPercent.coerceIn(100, 300) / 100f)
+                val dw = image.width * scale; val dh = image.height * scale
+                val cx = w / 2f + offsetXPercent.coerceIn(-50, 50) / 100f * w
+                val cy = h / 2f + offsetYPercent.coerceIn(-50, 50) / 100f * h
+                val dest = RectF(cx - dw / 2f, cy - dh / 2f, cx + dw / 2f, cy + dh / 2f)
+                val clipPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, clipPaint)
+                clipPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+                clipPaint.alpha = (alpha * prefs2.widgetPresetImageAlpha.coerceIn(0, 100) / 100)
+                canvas.drawBitmap(image, null, dest, clipPaint)
+                val tint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(),
+                        preset, null, Shader.TileMode.CLAMP)
+                    this.alpha = 70
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+                }
+                canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, tint)
+                val overlay = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.color = Color.BLACK; this.alpha = 55
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP)
+                }
+                canvas.drawRoundRect(RectF(0f, 0f, w.toFloat(), h.toFloat()), r, r, overlay)
+            } else if (image != null) {
                 // Centre-crop the user's photo, rounded corners, chosen opacity.
                 val scale = maxOf(w.toFloat() / image.width, h.toFloat() / image.height) *
                     (zoomPercent.coerceIn(100, 300) / 100f)
@@ -208,7 +242,6 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             } else {
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.alpha = alpha
-                    val preset = presetColors(Prefs(ctx).widgetDesignPreset)
                     if (preset != null) {
                         shader = LinearGradient(
                             0f, 0f, w.toFloat(), h.toFloat(),

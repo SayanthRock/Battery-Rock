@@ -67,9 +67,14 @@ internal fun formatTemp(prefs: Prefs, c: Float?): String = when {
 }
 
 internal fun estimatedFullMahX(snapshot: BatterySnapshot): Int? {
+    // Calibrated full capacity learned from counter movement across
+    // level changes; fallback remaining/precise-level (not integer
+    // level, which biases health by up to a whole percent).
+    snapshot.estimatedFullMah?.takeIf { it > 0 }?.let { return it }
     val counter = snapshot.chargeCounterMah ?: return null
-    val level = snapshot.levelPercent ?: return null
-    if (level <= 0) return null
+    val level = snapshot.precisePercent ?: snapshot.levelPercent?.toFloat()
+        ?: return null
+    if (level <= 0f) return null
     return (counter * 100f / level).roundToInt()
 }
 
@@ -1035,11 +1040,9 @@ internal fun LiveMetricsCard(prefs: Prefs, snapshot: BatterySnapshot) {
         }
     }
     val design = remember { DeviceChecks.designCapacityMah(context) }
-    val precise = when {
-        snapshot.chargeCounterMah != null && design != null && design > 0 ->
-            (snapshot.chargeCounterMah * 100f / design).coerceIn(0f, 100f)
-        else -> snapshot.levelPercent?.toFloat()
-    }
+    // Anchored precise % from BatteryData (level + counter fraction).
+    // remaining/design was wrong: 71.30% shown at a real 77-78%.
+    val precise = snapshot.precisePercent ?: snapshot.levelPercent?.toFloat()
     val samples = remember(snapshot.levelPercent) { prefs.samples() }
     fun series(kind: String): List<Pair<Long, Float>> {
         val fromSamples = samples.mapNotNull { s ->
@@ -1068,9 +1071,9 @@ internal fun LiveMetricsCard(prefs: Prefs, snapshot: BatterySnapshot) {
                 Text(precise?.let { "%.2f%%".format(it) } ?: "Unknown",
                     style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary)
-                Text(if (design != null && snapshot.chargeCounterMah != null)
-                    "Precise level estimated from remaining mAh ÷ design capacity"
-                    else "Battery level (phone does not provide precise mAh/design)",
+                Text(snapshot.preciseSource?.let {
+                        "Precise level: $it" }
+                    ?: "Battery level (phone does not provide a charge counter)",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${snapshot.statusLabel} · ${snapshot.chargerLabel}",

@@ -815,29 +815,42 @@ private fun HomeScreen(
                         "Voltage",
                         snapshot.voltageV?.let { "${"%.2f".format(it)} V" } ?: "Unknown",
                         Modifier.weight(1f),
-                        fraction = snapshot.voltageV?.let { it / 4.4f },
+                        fraction = snapshot.voltageV?.let {
+                            it / if (it > 6f) 9.2f else 4.4f },
                         fractionLabel = snapshot.voltageV?.let {
-                            "${(it / 4.4f * 100).roundToInt()}% of a 4.4 V scale (visual scale)"
+                            val scaleMax = if (it > 6f) 9.2f else 4.4f
+                            "${(it / scaleMax * 100).roundToInt()}% of a $scaleMax V scale (visual scale)"
                         },
-                        detail = "Real battery voltage from Android. Voltage rises while charging " +
-                            "and falls as the battery empties. The bar is a visual 0–4.4 V scale."
+                        detail = "Real battery voltage from Android" +
+                            (snapshot.rawVoltageV?.takeIf { snapshot.voltageV != null &&
+                                it != snapshot.voltageV }
+                                ?.let { " (phone reported ${"%.2f".format(it)} V; " +
+                                    "Dual Cell mode doubles it for the pack voltage)" }
+                                ?: "") +
+                            ". Voltage rises while charging " +
+                            "and falls as the battery empties."
                     )
                     InfoCard(
                         "Current",
-                        snapshot.currentMa?.let { "$it mA" } ?: "Not provided",
+                        snapshot.currentMa?.let { "$it mA" }
+                            ?: if (snapshot.plugged != 0) "Measuring…"
+                            else "Not provided",
                         Modifier.weight(1f),
                         fraction = snapshot.currentMa?.let { kotlin.math.abs(it) / 3000f },
                         fractionLabel = snapshot.currentMa?.let {
                             "${(kotlin.math.abs(it) / 3000f * 100).roundToInt()}% of a 3000 mA scale (visual scale)"
                         },
-                        detail = "Real instantaneous current from Android when the phone provides it. " +
-                            "Sign meaning varies by phone maker, so Battery-Rock shows the raw mA value."
+                        detail = "Real current: " +
+                            (snapshot.currentSource ?: "measuring from the charge counter") +
+                            ". Some phones report a bogus 1 mA while fast charging; " +
+                            "Battery-Rock rejects that and measures the counter rate instead."
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Power (calculated)",
-                        snapshot.wattage?.let { "${"%.1f".format(it)} W" } ?: "Unknown",
+                        snapshot.wattage?.let { "${"%.1f".format(it)} W" }
+                            ?: if (snapshot.plugged != 0) "Measuring…" else "Unknown",
                         Modifier.weight(1f),
                         fraction = snapshot.wattage?.let { it / 15f },
                         fractionLabel = snapshot.wattage?.let {
@@ -1113,7 +1126,22 @@ private fun TimeToFullPill(snapshot: BatterySnapshot, prefs: Prefs) {
                         val readyAt = DateFormat.getTimeInstance(DateFormat.SHORT)
                             .format(Date(System.currentTimeMillis() + etaMs))
                         val left = level?.let { "${100 - it}% left to charge · " } ?: ""
-                        left + "Ready by about $readyAt · " +
+                        // Time to 80% (battery-care target), from the
+                        // same real rate: precise level + measured mA
+                        // over calibrated full capacity, else samples.
+                        val preciseNow = snapshot.precisePercent
+                            ?: level?.toFloat() ?: 100f
+                        val ratePctPerHour = snapshot.currentMa?.let { ma ->
+                            snapshot.estimatedFullMah?.takeIf { it > 0 }
+                                ?.let { full -> kotlin.math.abs(ma) * 100f / full }
+                        } ?: measuredRate
+                        val to80 = if (preciseNow < 80f &&
+                            ratePctPerHour != null && ratePctPerHour > 0f) {
+                            val mins80 = ((80f - preciseNow) / ratePctPerHour * 60f)
+                                .toInt().coerceAtLeast(1)
+                            " · 80% in about $mins80 min"
+                        } else ""
+                        left + "Ready by about $readyAt" + to80 + " · " +
                             if (androidMs != null) "Android estimate"
                             else "measured from charging on this phone"
                     }
@@ -1182,9 +1210,11 @@ private fun FastChargingChip(snapshot: BatterySnapshot) {
         !charging ->
             "Not charging" to "Plug in a charger to detect charging speed."
         watts == null ->
-            "Charging speed unknown" to
-                "This phone does not report charging current, so fast " +
-                "charging cannot be detected honestly."
+            "Charging · measuring power…" to
+                "The phone's current sensor is not giving a trustworthy " +
+                "value right now, so Battery-Rock is measuring the real " +
+                "rate from the charge counter. Keep charging for a " +
+                "minute; no fake slow/0 W is shown."
         else ->
             "${chargingSpeedType(watts)} · ${"%.1f".format(watts)} W" to
                 "Real power now: ${snapshot.voltageV?.let { "%.2f V".format(it) } ?: "?"} x " +
@@ -3377,6 +3407,8 @@ private fun SettingsScreen(
             .format(java.util.Date())
     }
     var widgetPreset by remember { mutableStateOf(prefs.widgetDesignPreset) }
+    var widgetFullPreset by remember { mutableStateOf(prefs.widgetFullPreset) }
+    var widgetPresetImageAlpha by remember { mutableIntStateOf(prefs.widgetPresetImageAlpha) }
     var widgetVideoOn by remember { mutableStateOf(prefs.widgetVideoEnabled) }
     var widgetVideoLoop by remember { mutableStateOf(prefs.widgetVideoLoop) }
     var widgetVideoSpeed by remember { mutableStateOf(prefs.widgetVideoSpeed) }
@@ -3976,7 +4008,9 @@ private fun SettingsScreen(
                         showEta = widgetEta, showFast = widgetFast,
                         gradient = widgetGradient,
                         bgImage = widgetBgImage, bgRefresh = widgetBgRefresh,
-                        bgZoom = widgetBgZoom, bgX = widgetBgX, bgY = widgetBgY
+                        bgZoom = widgetBgZoom, bgX = widgetBgX, bgY = widgetBgY,
+                        preset = widgetPreset,
+                        presetImageAlpha = widgetPresetImageAlpha
                     )
                     Spacer(Modifier.height(8.dp))
                     val placed = BatteryWidgetProvider.placedCount(context)
@@ -4209,16 +4243,109 @@ private fun SettingsScreen(
                     ) { Text("Refresh widget now") }
 
                     Spacer(Modifier.height(16.dp))
-                    Text("Design preset (newest style, full background)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Preset widgets (ready-made, one tap)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Tap a preset to apply the whole widget design at once. " +
+                            "Your own background image is kept and shows inside the preset — " +
+                            "change it any time below. Every custom option after that still works " +
+                            "and updates the preview and placed widget immediately.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    // name, gradient, layout, visual, anim, graph, corner, opacity, text, iconColour
+                    val fullPresets = listOf(
+                        listOf("Aurora Ring", "Aurora", "Detailed", "Ring", "Pulse", "graph", "28", "100", "Medium", "Auto"),
+                        listOf("Sunset Photo", "Sunset", "Detailed", "Ring", "Glow", "nograph", "32", "100", "Large", "Orange"),
+                        listOf("Ocean Graph", "Ocean", "Wide", "Bar", "None", "graph", "24", "100", "Medium", "Teal"),
+                        listOf("Neon Bolt", "Neon", "Compact", "Bolt", "Orbit", "nograph", "36", "100", "Large", "Pink"),
+                        listOf("Glass Minimal", "Glass", "Compact", "Ring", "None", "nograph", "28", "85", "Medium", "White"),
+                        listOf("Mesh Detailed", "Mesh", "Detailed", "Ring", "Wave", "graph", "24", "100", "Medium", "Auto")
+                    )
+                    fullPresets.chunked(2).forEach { rowPresets ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()) {
+                            rowPresets.forEach { preset ->
+                                val presetName = preset[0]
+                                FilterChip(
+                                    selected = widgetFullPreset == presetName,
+                                    onClick = {
+                                        widgetFullPreset = presetName
+                                        prefs.widgetFullPreset = presetName
+                                        widgetPreset = preset[1]; prefs.widgetDesignPreset = preset[1]
+                                        widgetLayout = preset[2]; prefs.widgetLayout = preset[2]
+                                        widgetVisual = preset[3]; prefs.widgetVisual = preset[3]
+                                        widgetAnim = preset[4]; prefs.widgetAnimStyle = preset[4]
+                                        widgetGraph = preset[5] == "graph"
+                                        prefs.widgetShowGraph = widgetGraph
+                                        widgetCorner = preset[6].toInt(); prefs.widgetCorner = widgetCorner
+                                        widgetOpacity = preset[7].toInt(); prefs.widgetOpacity = widgetOpacity
+                                        widgetTextSize = preset[8]; prefs.widgetTextSize = preset[8]
+                                        widgetIconColor = preset[9]; prefs.widgetIconColor = preset[9]
+                                        widgetStyle = "Colour"; prefs.widgetStyle = "Colour"
+                                        widgetGradient = true; prefs.widgetGradient = true
+                                        widgetStatus = true; prefs.widgetShowStatus = true
+                                        widgetTemp = true; prefs.widgetShowTemp = true
+                                        widgetPower = true; prefs.widgetShowPower = true
+                                        widgetCurrent = true; prefs.widgetShowCurrent = true
+                                        widgetEta = true; prefs.widgetShowEta = true
+                                        widgetFast = true; prefs.widgetShowFast = true
+                                        // Own image/background is preserved:
+                                        // it blends inside this preset.
+                                        widgetBgRefresh++
+                                        widgetChanged()
+                                    },
+                                    label = { Text(presetName, maxLines = 1) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text("Design preset background", style = MaterialTheme.typography.titleMedium)
                     listOf(listOf("None", "Aurora", "Sunset", "Ocean"), listOf("Neon", "Glass", "Mesh")).forEach { row ->
                         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                             row.forEachIndexed { index, name ->
                                 SegmentedButton(selected = widgetPreset == name,
-                                    onClick = { widgetPreset = name; prefs.widgetDesignPreset = name; widgetChanged() },
+                                    onClick = { widgetPreset = name; prefs.widgetDesignPreset = name
+                                        widgetBgRefresh++; widgetChanged() },
                                     shape = SegmentedButtonDefaults.itemShape(index, row.size)) { Text(name, maxLines = 1) }
                             }
                         }
                         Spacer(Modifier.height(6.dp))
+                    }
+                    Text("Your image inside the preset", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (widgetBgImage)
+                            "Your photo is blended inside the preset design. Use the slider for how strongly it shows; zoom/crop sliders above still apply."
+                        else
+                            "Choose your own image and it will show inside the preset design, not replace it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Button(
+                            onClick = { widgetImageLauncher.launch(arrayOf("image/*")) },
+                            modifier = Modifier.weight(1f)
+                        ) { Text(if (widgetBgImage) "Change my image" else "Choose my image") }
+                        if (widgetBgImage) {
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching { BatteryWidgetProvider.bgImageFile(context).delete() }
+                                    widgetBgImage = false; prefs.widgetBgImage = false
+                                    widgetBgRefresh++; widgetChanged()
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Remove image") }
+                        }
+                    }
+                    if (widgetBgImage) {
+                        Text("My image strength in preset: $widgetPresetImageAlpha%",
+                            style = MaterialTheme.typography.bodyLarge)
+                        Slider(value = widgetPresetImageAlpha.toFloat(),
+                            onValueChange = { widgetPresetImageAlpha = it.roundToInt()
+                                prefs.widgetPresetImageAlpha = widgetPresetImageAlpha
+                                widgetBgRefresh++; widgetChanged() },
+                            valueRange = 0f..100f, steps = 19)
                     }
                     Text("Widget video (animated frames)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("Android widgets cannot play smooth video. Battery-Rock extracts frames from a video up to 30 seconds and animates them like a GIF, using your crop/zoom/position/corner/transparency above. This uses more battery than a photo.",
@@ -4288,7 +4415,9 @@ private fun SettingsScreen(
                         showEta = widgetEta, showFast = widgetFast,
                         gradient = widgetGradient,
                         bgImage = widgetBgImage, bgRefresh = widgetBgRefresh,
-                        bgZoom = widgetBgZoom, bgX = widgetBgX, bgY = widgetBgY
+                        bgZoom = widgetBgZoom, bgX = widgetBgX, bgY = widgetBgY,
+                        preset = widgetPreset,
+                        presetImageAlpha = widgetPresetImageAlpha
                     )
                 }
             }
@@ -4477,7 +4606,8 @@ private fun WidgetPreview(
     showCapacity: Boolean, showEta: Boolean = true,
     showFast: Boolean = true, gradient: Boolean = true,
     bgImage: Boolean = false, bgRefresh: Int = 0,
-    bgZoom: Int = 100, bgX: Int = 0, bgY: Int = 0
+    bgZoom: Int = 100, bgX: Int = 0, bgY: Int = 0,
+    preset: String = "None", presetImageAlpha: Int = 75
 ) {
     val context = LocalContext.current
     val snapshot = remember(style, colorName, opacity, corner, textSize, layout,
@@ -4507,7 +4637,8 @@ private fun WidgetPreview(
         }
     }
     val bgBitmap = remember(style, colorName, opacity, corner, gradient,
-        bgImage, bgRefresh, bgZoom, bgX, bgY, previewTick) {
+        bgImage, bgRefresh, bgZoom, bgX, bgY, previewTick,
+        preset, presetImageAlpha) {
         runCatching { BatteryWidgetProvider.previewBgBitmap(context).asImageBitmap() }
             .getOrNull()
     }

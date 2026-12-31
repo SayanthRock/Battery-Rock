@@ -154,6 +154,16 @@ class Prefs(context: Context) {
     var widgetDesignPreset: String
         get() = prefs.getString("widget_design_preset", "None") ?: "None"
         set(v) = prefs.edit().putString("widget_design_preset", v).commit().let {}
+    /** Ready-made full widget preset last applied (one-tap). Custom
+     *  changes after applying are preserved; this is only a label. */
+    var widgetFullPreset: String
+        get() = prefs.getString("widget_full_preset", "Custom") ?: "Custom"
+        set(v) = prefs.edit().putString("widget_full_preset", v).commit().let {}
+    /** How strongly the user's own image shows inside a design preset
+     *  (preset gradient stays behind/over it as a tint). 0..100. */
+    var widgetPresetImageAlpha: Int
+        get() = prefs.getInt("widget_preset_image_alpha", 75)
+        set(v) = prefs.edit().putInt("widget_preset_image_alpha", v).commit().let {}
     var widgetVideoEnabled: Boolean
         get() = prefs.getBoolean("widget_video_on", false)
         set(v) = prefs.edit().putBoolean("widget_video_on", v).commit().let {}

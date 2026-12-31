@@ -233,7 +233,8 @@ class MonitorService : Service() {
     }
 
     private fun buildNotification(snapshot: BatterySnapshot): Notification {
-        val levelText = snapshot.levelPercent?.let { "$it%" } ?: "Unknown level"
+        val levelText = snapshot.precisePercent?.let { "%.2f%%".format(it) }
+            ?: snapshot.levelPercent?.let { "$it%" } ?: "Unknown level"
         val tempText = snapshot.temperatureC?.let { " · " + formatTemp(prefs, it) } ?: ""
         val openIntent = PendingIntent.getActivity(
             this,
@@ -247,7 +248,7 @@ class MonitorService : Service() {
         } ?: ""
         val watts = snapshot.wattage?.takeIf { snapshot.isCharging }?.let {
             " · ${"%.1f".format(it)} W" + if (it >= 10f) " fast charging" else ""
-        } ?: ""
+        } ?: if (snapshot.isCharging) " · measuring power…" else ""
         val builder = NotificationCompat.Builder(this, CHANNEL_MONITOR)
         if (prefs.statusNotifIcon) {
             // Custom icon shown by Android in the status bar as this

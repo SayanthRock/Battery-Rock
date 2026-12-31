@@ -143,7 +143,8 @@ class ChargingActivity : ComponentActivity() {
                 // percent only, labelled as an estimate below.
                 val preciseBase = snapshot.precisePercent ?: level.toFloat()
                 val rateCurrentMa = snapshot.currentMa
-                val rateDesignMah = snapshot.designCapacityMah
+                val rateDesignMah = snapshot.estimatedFullMah
+                    ?: snapshot.designCapacityMah
                 val ratePerSec = if (snapshot.isCharging &&
                     rateCurrentMa != null && rateDesignMah != null && rateDesignMah > 0
                 ) {
@@ -152,8 +153,8 @@ class ChargingActivity : ComponentActivity() {
                 val elapsedSec = (nowMs - snapshotAtMs).coerceAtLeast(0) / 1000f
                 val preciseNow = (preciseBase + ratePerSec * elapsedSec)
                     .coerceIn(0f, 100f)
-                    .let { if (snapshot.precisePercent == null)
-                        it.coerceAtMost(level + 0.99f) else it }
+                    .let { it.coerceAtMost(
+                        if (level >= 100) 100f else level + 0.99f) }
                 val animated by animateFloatAsState(
                     targetValue = preciseNow,
                     animationSpec = tween(if (reduced) 0 else 250),
@@ -412,7 +413,7 @@ class ChargingActivity : ComponentActivity() {
                             style = MaterialTheme.typography.titleLarge, color = accent)
                         Text(
                             if (snapshot.precisePercent != null)
-                                "Precise % from remaining mAh ÷ design capacity, counting at measured charge rate"
+                                "Precise %: system level + charge-counter fraction, counting at measured charge rate"
                             else
                                 "Decimal counting is an estimate inside the current percent (phone does not expose precise mAh/design)",
                             color = Color(0xFF8AA892), fontSize = 12.sp)
