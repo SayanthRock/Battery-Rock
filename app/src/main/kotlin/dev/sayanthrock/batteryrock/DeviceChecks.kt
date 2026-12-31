@@ -11,34 +11,37 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
-import android.view.WindowManager
+import android.hardware.display.DisplayManager
 import java.io.File
 
 /** Real device state for the Improve tab. Read-only; changes happen in
  *  the system Settings screens each card opens. */
 object DeviceChecks {
 
-    fun isPowerSaveMode(context: Context): Boolean =
+    fun isPowerSaveMode(context: Context): Boolean = runCatching {
         context.getSystemService(PowerManager::class.java)?.isPowerSaveMode ?: false
+    }.getOrDefault(false)
 
-    fun isIgnoringBatteryOptimizations(context: Context): Boolean =
+    fun isIgnoringBatteryOptimizations(context: Context): Boolean = runCatching {
         context.getSystemService(PowerManager::class.java)
             ?.isIgnoringBatteryOptimizations(context.packageName) ?: false
+    }.getOrDefault(false)
 
-    fun isBackgroundRestricted(context: Context): Boolean =
+    fun isBackgroundRestricted(context: Context): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= 28) {
             context.getSystemService(ActivityManager::class.java)
                 ?.isBackgroundRestricted ?: false
         } else {
             false
         }
+    }.getOrDefault(false)
 
     /** Android's own standby bucket for this app, as a readable label. */
-    fun standbyBucketLabel(context: Context): String {
-        if (Build.VERSION.SDK_INT < 28) return "Not available"
+    fun standbyBucketLabel(context: Context): String = runCatching {
+        if (Build.VERSION.SDK_INT < 28) return@runCatching "Not available"
         val bucket = context.getSystemService(UsageStatsManager::class.java)
-            ?.appStandbyBucket ?: return "Unknown"
-        return when (bucket) {
+            ?.appStandbyBucket ?: return@runCatching "Unknown"
+        when (bucket) {
             UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "Active"
             UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "Working set"
             UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "Frequent"
@@ -46,19 +49,19 @@ object DeviceChecks {
             UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "Restricted"
             else -> "Bucket $bucket"
         }
-    }
+    }.getOrDefault("Unknown")
 
-    fun dataSaverLabel(context: Context): String {
+    fun dataSaverLabel(context: Context): String = runCatching {
         val manager = context.getSystemService(ConnectivityManager::class.java)
-            ?: return "Unknown"
-        return when (manager.restrictBackgroundStatus) {
+            ?: return@runCatching "Unknown"
+        when (manager.restrictBackgroundStatus) {
             ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED -> "On"
             ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED ->
                 "On (this app allowed)"
             ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED -> "Off"
             else -> "Unknown"
         }
-    }
+    }.getOrDefault("Unknown")
 
     fun screenTimeoutLabel(context: Context): String {
         val ms = runCatching {
@@ -92,18 +95,18 @@ object DeviceChecks {
         return if (value != null) "$modeLabel · $value/255" else modeLabel
     }
 
-    @Suppress("DEPRECATION")
-    fun refreshRateLabel(context: Context): String {
-        val display = context.getSystemService(WindowManager::class.java)?.defaultDisplay
-            ?: return "Unknown"
+    fun refreshRateLabel(context: Context): String = runCatching {
+        val display = context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            ?: return@runCatching "Unknown"
         val current = display.refreshRate
         val max = display.supportedModes.maxOfOrNull { it.refreshRate } ?: current
-        return if (max > current + 1f) {
+        if (max > current + 1f) {
             "${current.toInt()} Hz now · up to ${max.toInt()} Hz"
         } else {
             "${current.toInt()} Hz"
         }
-    }
+    }.getOrDefault("Unknown")
 
     fun wifiLabel(context: Context): String =
         when (runCatching {
@@ -134,8 +137,9 @@ object DeviceChecks {
             else -> "Unknown"
         }
 
-    fun autoSyncLabel(context: Context): String =
+    fun autoSyncLabel(context: Context): String = runCatching {
         if (android.content.ContentResolver.getMasterSyncAutomatically()) "On" else "Off"
+    }.getOrDefault("Unknown")
 
     fun hasUsageAccess(context: Context): Boolean {
         val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false
