@@ -59,6 +59,26 @@ class Prefs(context: Context) {
         get() = prefs.getInt(KEY_LAST_TEMP_ALERT, -1)
         set(value) = prefs.edit().putInt(KEY_LAST_TEMP_ALERT, value).apply()
 
+    // ---- Widget customisation ----
+    var widgetStyle: String
+        get() = prefs.getString(KEY_WIDGET_STYLE, "Dark") ?: "Dark"
+        set(value) = prefs.edit().putString(KEY_WIDGET_STYLE, value).apply()
+    var widgetShowStatus: Boolean
+        get() = prefs.getBoolean(KEY_WIDGET_STATUS, true)
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_STATUS, value).apply()
+    var widgetShowTemp: Boolean
+        get() = prefs.getBoolean(KEY_WIDGET_TEMP, true)
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_TEMP, value).apply()
+    var widgetShowVoltage: Boolean
+        get() = prefs.getBoolean(KEY_WIDGET_VOLTAGE, false)
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_VOLTAGE, value).apply()
+    var widgetShowPower: Boolean
+        get() = prefs.getBoolean(KEY_WIDGET_POWER, false)
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_POWER, value).apply()
+    var widgetTapAction: String
+        get() = prefs.getString(KEY_WIDGET_TAP, "Open app") ?: "Open app"
+        set(value) = prefs.edit().putString(KEY_WIDGET_TAP, value).apply()
+
     // ---- LSPosed hook switches (all default OFF) ----
 
     var hookTelemetryJobs: Boolean
@@ -169,6 +189,12 @@ class Prefs(context: Context) {
         private const val KEY_LAST_CHARGE_ALERT = "last_charge_alert_level"
         private const val KEY_LAST_TEMP_ALERT = "last_temp_alert_level"
         private const val KEY_SAMPLES = "samples"
+        private const val KEY_WIDGET_STYLE = "widget_style"
+        private const val KEY_WIDGET_STATUS = "widget_show_status"
+        private const val KEY_WIDGET_TEMP = "widget_show_temp"
+        private const val KEY_WIDGET_VOLTAGE = "widget_show_voltage"
+        private const val KEY_WIDGET_POWER = "widget_show_power"
+        private const val KEY_WIDGET_TAP = "widget_tap_action"
 
         private const val MAX_SAMPLES = 1000
     }

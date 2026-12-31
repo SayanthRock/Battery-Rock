@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -16,6 +17,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -59,7 +63,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -90,6 +96,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -102,6 +109,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
+import java.util.Calendar
 import java.util.Date
 import kotlin.math.roundToInt
 
@@ -212,7 +220,16 @@ private fun BatteryRockApp() {
                         },
                         bottomBar = {
                             if (!wide) {
-                                NavigationBar {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                NavigationBar(
+                                    modifier = Modifier.clip(RoundedCornerShape(28.dp)),
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    tonalElevation = 6.dp
+                                ) {
                                     Tab.entries.forEach { item ->
                                         NavigationBarItem(
                                             selected = tab == item,
@@ -220,9 +237,13 @@ private fun BatteryRockApp() {
                                             icon = {
                                                 Icon(item.icon, contentDescription = item.label)
                                             },
-                                            label = { Text(item.label) }
+                                            label = { Text(item.label) },
+                                            colors = NavigationBarItemDefaults.colors(
+                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                            )
                                         )
                                     }
+                                }
                                 }
                             }
                         }
@@ -285,10 +306,17 @@ private fun SectionTitle(text: String) {
 private fun InfoCard(
     title: String,
     value: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    fraction: Float? = null,
+    fractionLabel: String? = null,
+    detail: String? = null
 ) {
+    var showDetail by remember { mutableStateOf(false) }
     Card(
-        modifier = modifier.heightIn(min = 84.dp),
+        modifier = modifier
+            .heightIn(min = 96.dp)
+            .clickable { showDetail = true },
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -305,7 +333,54 @@ private fun InfoCard(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
+            if (fraction != null) {
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { fraction.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+                fractionLabel?.let {
+                    Spacer(Modifier.height(4.dp))
+                    Text(it, style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Tap for details", style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary)
         }
+    }
+    if (showDetail) {
+        AlertDialog(
+            onDismissRequest = { showDetail = false },
+            title = { Text(title) },
+            text = {
+                Column {
+                    Text(value, style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold)
+                    if (fraction != null) {
+                        Spacer(Modifier.height(12.dp))
+                        LinearProgressIndicator(
+                            progress = { fraction.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(10.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                        )
+                        fractionLabel?.let {
+                            Spacer(Modifier.height(6.dp)); Text(it)
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(detail ?: "Read live from Android on this phone. " +
+                        "If Android does not provide a value, Battery-Rock shows Unknown instead of inventing one.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showDetail = false }) { Text("Close") }
+            }
+        )
     }
 }
 
@@ -363,55 +438,121 @@ private fun HomeScreen(
             }
         }
 
-        item { SectionTitle("Real battery data") }
+        item { TodayCard(prefs, snapshot) }
+        item { TopAppsTodayCard() }
+        item { SectionTitle("Real battery data — tap any card") }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Temperature",
                         snapshot.temperatureC?.let { "${"%.1f".format(it)} °C" } ?: "Unknown",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        fraction = snapshot.temperatureC?.let { it / 50f },
+                        fractionLabel = snapshot.temperatureC?.let {
+                            "${(it / 50f * 100).roundToInt()}% of a 0–50 °C scale (visual scale)"
+                        },
+                        detail = "Real battery temperature from Android. " +
+                            "The bar uses a fixed 0–50 °C visual scale; it is not a health percentage. " +
+                            "Warm batteries age faster, so avoid charging while gaming in heat."
                     )
                     InfoCard(
                         "Health",
                         snapshot.healthLabel,
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        detail = "Android reports battery health as a state (Good, Overheating, Dead, " +
+                            "Over voltage, Cold or Failure), not as a percentage. " +
+                            "Battery-Rock shows that real state and does not invent a health %."
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Voltage",
                         snapshot.voltageV?.let { "${"%.2f".format(it)} V" } ?: "Unknown",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        fraction = snapshot.voltageV?.let { it / 4.4f },
+                        fractionLabel = snapshot.voltageV?.let {
+                            "${(it / 4.4f * 100).roundToInt()}% of a 4.4 V scale (visual scale)"
+                        },
+                        detail = "Real battery voltage from Android. Voltage rises while charging " +
+                            "and falls as the battery empties. The bar is a visual 0–4.4 V scale."
                     )
                     InfoCard(
                         "Current",
                         snapshot.currentMa?.let { "$it mA" } ?: "Not provided",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        fraction = snapshot.currentMa?.let { kotlin.math.abs(it) / 3000f },
+                        fractionLabel = snapshot.currentMa?.let {
+                            "${(kotlin.math.abs(it) / 3000f * 100).roundToInt()}% of a 3000 mA scale (visual scale)"
+                        },
+                        detail = "Real instantaneous current from Android when the phone provides it. " +
+                            "Sign meaning varies by phone maker, so Battery-Rock shows the raw mA value."
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Power (calculated)",
                         snapshot.wattage?.let { "${"%.1f".format(it)} W" } ?: "Unknown",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        fraction = snapshot.wattage?.let { it / 15f },
+                        fractionLabel = snapshot.wattage?.let {
+                            "${(it / 15f * 100).roundToInt()}% of a 15 W scale (visual scale)"
+                        },
+                        detail = "Calculated from real voltage × real current. " +
+                            "It is labelled calculated because Android does not report watts directly here."
                     )
                     InfoCard(
-                        "Charge counter",
+                        "Capacity remaining",
                         snapshot.chargeCounterMah?.let { "$it mAh" } ?: "Not provided",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        fraction = snapshot.levelPercent?.let { it / 100f },
+                        fractionLabel = snapshot.levelPercent?.let { "$it% charge remaining (real level)" },
+                        detail = "Charge counter is the remaining charge Android reports, in mAh, " +
+                            "when the phone provides it. Full capacity is only estimated in the card below; " +
+                            "Android does not give a guaranteed design capacity to normal apps."
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Cycle count",
                         snapshot.cycleCount?.toString() ?: "Not provided",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        detail = "Charge cycle count from Android 14+ when the phone reports it. " +
+                            "No percentage is shown because Android gives no rated cycle life here."
                     )
                     InfoCard(
                         "Battery type",
                         snapshot.technology ?: "Unknown",
-                        Modifier.weight(1f)
+                        Modifier.weight(1f),
+                        detail = "Battery technology reported by Android, for example Li-ion or Li-poly. " +
+                            "If Android reports nothing, this stays Unknown."
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard(
+                        "Charging status",
+                        snapshot.statusLabel,
+                        Modifier.weight(1f),
+                        fraction = snapshot.levelPercent?.let { it / 100f },
+                        fractionLabel = snapshot.levelPercent?.let { "$it% · ${snapshot.powerSourceLabel}" },
+                        detail = "Status: ${snapshot.statusLabel}. Power source: ${snapshot.powerSourceLabel}. " +
+                            (snapshot.chargeTimeRemainingMs?.let {
+                                "Android estimates about ${formatDuration(it)} until full."
+                            } ?: "Android gave no time-to-full estimate.")
+                    )
+                    val estimatedFull = if (snapshot.chargeCounterMah != null &&
+                        (snapshot.levelPercent ?: 0) > 0
+                    ) {
+                        (snapshot.chargeCounterMah * 100f / snapshot.levelPercent!!).roundToInt()
+                    } else null
+                    InfoCard(
+                        "Full capacity (estimated)",
+                        estimatedFull?.let { "≈ $it mAh" } ?: "Unknown",
+                        Modifier.weight(1f),
+                        fraction = snapshot.levelPercent?.let { it / 100f },
+                        fractionLabel = snapshot.levelPercent?.let { "$it% of estimated full capacity" },
+                        detail = "Estimated from remaining mAh divided by the real charge percentage. " +
+                            "This is an estimate, not the printed design capacity, and it moves as readings change."
                     )
                 }
             }
@@ -449,6 +590,87 @@ private fun HomeScreen(
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+@Composable
+private fun TodayCard(prefs: Prefs, snapshot: BatterySnapshot) {
+    val samples = remember(snapshot.levelPercent) { prefs.samples() }
+    val startOfDay = remember {
+        Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+    }
+    val today = samples.filter { it.timeMs >= startOfDay }
+    var drained = 0; var charged = 0
+    for (i in 1 until today.size) {
+        val diff = today[i].levelPercent - today[i - 1].levelPercent
+        if (diff < 0) drained += -diff else charged += diff
+    }
+    Card(shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Today", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            if (today.size < 2) {
+                Text("Not enough recorded samples today yet. Turn on monitoring and Battery-Rock " +
+                    "will measure today's real drain and charging from samples. No number is guessed.")
+            } else {
+                Text("Drained today: $drained%  ·  Charged today: +$charged%",
+                    style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+                Text("Drain", style = MaterialTheme.typography.labelLarge)
+                LinearProgressIndicator(progress = { (drained / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
+                Spacer(Modifier.height(8.dp))
+                Text("Charging", style = MaterialTheme.typography.labelLarge)
+                LinearProgressIndicator(progress = { (charged / 100f).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
+                Spacer(Modifier.height(6.dp))
+                Text("From ${today.size} real samples recorded today on this phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopAppsTodayCard() {
+    val context = LocalContext.current
+    val hasAccess = remember { DeviceChecks.hasUsageAccess(context) }
+    var apps by remember { mutableStateOf<List<AppUsage>?>(null) }
+    LaunchedEffect(hasAccess) {
+        if (hasAccess) apps = withContext(Dispatchers.IO) { loadAppUsage(context).take(3) }
+    }
+    Card(shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(16.dp)) {
+            Text("Most used today", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            when {
+                !hasAccess -> Text("Allow Usage access in the Apps tab to see today's most-used apps. " +
+                    "Ranking uses real foreground time; Android does not give exact per-app mAh to normal apps.")
+                apps == null -> Text("Loading today's real app usage…")
+                apps!!.isEmpty() -> Text("No app usage recorded today yet.")
+                else -> apps!!.forEach { app ->
+                    Text("${app.label} — ${formatDuration(app.foregroundMs)} · " +
+                        "${"%.1f".format(app.sharePercent)}% of screen time",
+                        style = MaterialTheme.typography.bodyMedium)
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(progress = { (app.sharePercent / 100f).coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)))
+                    Spacer(Modifier.height(10.dp))
+                }
+            }
+            if (hasAccess && !apps.isNullOrEmpty()) {
+                Text("Longest foreground time usually drains most, but exact per-app mAh is not " +
+                    "provided by Android to normal apps, so no mAh number is invented.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -737,7 +959,7 @@ private fun AppsScreen() {
     ) {
         item {
             Text(
-                "Real foreground time for the last 24 hours, from Android " +
+                "Real foreground time today, from Android " +
                     "Usage Stats. Android does not give per-app mAh to apps, " +
                     "so no battery number is invented here.",
                 style = MaterialTheme.typography.bodyLarge,
@@ -796,7 +1018,7 @@ private fun AppsScreen() {
                     Text("Loading real usage data…")
                 }
                 currentApps.isEmpty() -> item {
-                    Text("No app usage recorded in the last 24 hours.")
+                    Text("No app usage recorded today.")
                 }
                 else -> items(currentApps) { app ->
                     Card(
@@ -807,11 +1029,19 @@ private fun AppsScreen() {
                         ListItem(
                             headlineContent = { Text(app.label) },
                             supportingContent = {
-                                Text(
-                                    "${formatDuration(app.foregroundMs)} in foreground · " +
-                                        "${"%.1f".format(app.sharePercent)}% of screen time\n" +
-                                        "Last used ${formatTime(app.lastUsedMs)}"
-                                )
+                                Column {
+                                    Text(
+                                        "${formatDuration(app.foregroundMs)} today · " +
+                                            "${"%.1f".format(app.sharePercent)}% of screen time\n" +
+                                            "Last used ${formatTime(app.lastUsedMs)}"
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    LinearProgressIndicator(
+                                        progress = { (app.sharePercent / 100f).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(8.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                    )
+                                }
                             },
                             trailingContent = {
                                 TextButton(
@@ -835,7 +1065,10 @@ private fun loadAppUsage(context: Context): List<AppUsage> {
     val manager = context.getSystemService(UsageStatsManager::class.java)
         ?: return emptyList()
     val end = System.currentTimeMillis()
-    val start = end - 24 * 60 * 60 * 1000L
+    val start = Calendar.getInstance().apply {
+        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+    }.timeInMillis
     val stats = runCatching {
         manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end)
     }.getOrNull() ?: return emptyList()
@@ -1077,6 +1310,12 @@ private fun SettingsScreen(
     var chargePercent by remember { mutableIntStateOf(prefs.chargeAlertPercent) }
     var tempAlert by remember { mutableStateOf(prefs.tempAlertEnabled) }
     var tempLimit by remember { mutableIntStateOf(prefs.tempAlertC) }
+    var widgetStyle by remember { mutableStateOf(prefs.widgetStyle) }
+    var widgetStatus by remember { mutableStateOf(prefs.widgetShowStatus) }
+    var widgetTemp by remember { mutableStateOf(prefs.widgetShowTemp) }
+    var widgetVoltage by remember { mutableStateOf(prefs.widgetShowVoltage) }
+    var widgetPower by remember { mutableStateOf(prefs.widgetShowPower) }
+    var widgetTap by remember { mutableStateOf(prefs.widgetTapAction) }
     var hookJobs by remember { mutableStateOf(prefs.hookTelemetryJobs) }
     var hookAlarms by remember { mutableStateOf(prefs.hookTelemetryAlarms) }
     var hookWakelock by remember { mutableStateOf(prefs.hookWakelockCap) }
@@ -1199,6 +1438,81 @@ private fun SettingsScreen(
             }
         }
 
+        item { SectionTitle("Widget customisation") }
+        item {
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            ) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(
+                        "Add the widget by long-pressing your home screen, then choose " +
+                            "Battery-Rock. Changes below update placed widgets immediately. " +
+                            "The Refresh text on the widget updates it from the home screen.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text("Style", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Dark", "Light", "Green", "Transparent")
+                            .forEachIndexed { index, style ->
+                                SegmentedButton(
+                                    selected = widgetStyle == style,
+                                    onClick = {
+                                        widgetStyle = style
+                                        prefs.widgetStyle = style
+                                        BatteryWidgetProvider.updateAll(context)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 4)
+                                ) { Text(style, maxLines = 1) }
+                            }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SwitchRow("Show status", "Charging or discharging.", widgetStatus) {
+                        widgetStatus = it; prefs.widgetShowStatus = it
+                        BatteryWidgetProvider.updateAll(context)
+                    }
+                    SwitchRow("Show temperature", "Real battery temperature.", widgetTemp) {
+                        widgetTemp = it; prefs.widgetShowTemp = it
+                        BatteryWidgetProvider.updateAll(context)
+                    }
+                    SwitchRow("Show voltage", "Real battery voltage.", widgetVoltage) {
+                        widgetVoltage = it; prefs.widgetShowVoltage = it
+                        BatteryWidgetProvider.updateAll(context)
+                    }
+                    SwitchRow("Show power", "Calculated watts, labelled in the app.", widgetPower) {
+                        widgetPower = it; prefs.widgetShowPower = it
+                        BatteryWidgetProvider.updateAll(context)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Tap widget to", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Open app", "Refresh", "Battery settings")
+                            .forEachIndexed { index, action ->
+                                SegmentedButton(
+                                    selected = widgetTap == action,
+                                    onClick = {
+                                        widgetTap = action
+                                        prefs.widgetTapAction = action
+                                        BatteryWidgetProvider.updateAll(context)
+                                    },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 3)
+                                ) { Text(action, maxLines = 1) }
+                            }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { BatteryWidgetProvider.updateAll(context) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Refresh widget now") }
+                }
+            }
+        }
+
         item { SectionTitle("Root / LSPosed hooks") }
         item {
             Card(
@@ -1278,7 +1592,7 @@ private fun SettingsScreen(
             ) {
                 Column(Modifier.padding(16.dp)) {
                     Text(
-                        "Battery-Rock 2.0.0",
+                        "Battery-Rock 2.0.1",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -1290,6 +1604,36 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/SayanthRock")))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Follow SayanthRock on GitHub") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/SayanthRock/Battery-Rock")))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Battery-Rock on GitHub") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/SayanthRock/Battery-Rock/releases")))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Releases and updates") }
                 }
             }
         }

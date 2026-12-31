@@ -24,4 +24,22 @@
         android:text="Battery-Rock"
         android:textColor="#B9CCBC"
         android:textSize="14sp" />
+
+    <TextView
+        android:id="@+id/widget_detail"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text=""
+        android:textColor="#B9CCBC"
+        android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/widget_refresh"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:paddingTop="6dp"
+        android:text="Refresh"
+        android:textColor="#7BD88F"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 </LinearLayout>
