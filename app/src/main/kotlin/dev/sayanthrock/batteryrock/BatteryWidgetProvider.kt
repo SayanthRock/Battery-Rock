@@ -1,6 +1,8 @@
 package dev.sayanthrock.batteryrock
 
+import android.app.AlarmManager
 import android.app.PendingIntent
+import android.os.SystemClock
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -41,9 +43,36 @@ class BatteryWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_REFRESH) updateAll(context)
+        if (intent.action == ACTION_FRAME) {
+            val prefs = Prefs(context)
+            val count = prefs.widgetVideoFrames
+            if (prefs.widgetVideoEnabled && count > 0) {
+                val next = prefs.widgetVideoFrame + 1
+                prefs.widgetVideoFrame = if (next >= count) {
+                    if (prefs.widgetVideoLoop) 0 else count - 1
+                } else next
+                updateAll(context)
+            }
+        }
     }
     companion object {
         const val ACTION_REFRESH = "dev.sayanthrock.batteryrock.WIDGET_REFRESH"
+        const val ACTION_FRAME = "dev.sayanthrock.batteryrock.WIDGET_FRAME"
+
+        fun frameFile(context: Context, index: Int): File =
+            File(File(context.filesDir, "widget_frames"), "frame_$index.jpg")
+        fun iconPhotoFile(context: Context): File =
+            File(context.filesDir, "widget_icon.jpg")
+
+        fun presetColors(name: String): IntArray? = when (name) {
+            "Aurora" -> intArrayOf(0xFF0F2027.toInt(), 0xFF2C5364.toInt(), 0xFF43CEA2.toInt())
+            "Sunset" -> intArrayOf(0xFF41295A.toInt(), 0xFFFF6A5E.toInt(), 0xFFFFC371.toInt())
+            "Ocean" -> intArrayOf(0xFF0F4C81.toInt(), 0xFF1B9AAA.toInt(), 0xFFA8E063.toInt())
+            "Neon" -> intArrayOf(0xFF0D0221.toInt(), 0xFF7B2FF7.toInt(), 0xFFF107A3.toInt())
+            "Glass" -> intArrayOf(0xFF232526.toInt(), 0xFF414345.toInt(), 0xFF8E9EAB.toInt())
+            "Mesh" -> intArrayOf(0xFF1A2A6C.toInt(), 0xFFB21F1F.toInt(), 0xFFFDBB2D.toInt())
+            else -> null
+        }
 
         fun colorFor(name: String): Int = when (name) {
             "Blue" -> 0xFF1565C0.toInt(); "Purple" -> 0xFF6A1B9A.toInt()
@@ -52,11 +81,46 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             "Teal" -> 0xFF00695C.toInt(); else -> 0xFF1B6B3A.toInt()
         }
 
+        fun placedCount(context: Context): Int = runCatching {
+            AppWidgetManager.getInstance(context).getAppWidgetIds(
+                ComponentName(context, BatteryWidgetProvider::class.java)
+            ).size
+        }.getOrDefault(0)
+
         fun updateAll(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
-            manager.getAppWidgetIds(
+            val ids = manager.getAppWidgetIds(
                 ComponentName(context, BatteryWidgetProvider::class.java)
-            ).forEach { updateWidget(context, manager, it) }
+            )
+            ids.forEach { updateWidget(context, manager, it) }
+            val prefs = Prefs(context)
+            if (prefs.widgetVideoEnabled && prefs.widgetVideoFrames > 1 &&
+                (prefs.widgetVideoLoop || prefs.widgetVideoFrame < prefs.widgetVideoFrames - 1)
+            ) {
+                val interval = when (prefs.widgetVideoSpeed) {
+                    "0.5x" -> 1600L; "2x" -> 400L; else -> 800L
+                }
+                runCatching {
+                    val alarm = context.getSystemService(AlarmManager::class.java)
+                    val pending = PendingIntent.getBroadcast(
+                        context, 3001,
+                        Intent(context, BatteryWidgetProvider::class.java).setAction(ACTION_FRAME),
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                    )
+                    alarm?.set(AlarmManager.ELAPSED_REALTIME,
+                        SystemClock.elapsedRealtime() + interval, pending)
+                }
+            }
+            // Also broadcast, so launchers that cache RemoteViews refresh.
+            if (ids.isNotEmpty()) {
+                runCatching {
+                    context.sendBroadcast(
+                        Intent(context, BatteryWidgetProvider::class.java)
+                            .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
+                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+                    )
+                }
+            }
         }
 
         fun bgImageFile(context: Context): File =
@@ -70,19 +134,38 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             )
         }
 
+        /** Same bitmap the placed widget gets — preview is exact. */
+        fun previewBgBitmap(context: Context): Bitmap {
+            val prefs = Prefs(context)
+            val baseColor = when (prefs.widgetStyle) {
+                "Light" -> 0xFFF2F7F2.toInt(); "Transparent" -> 0xFF000000.toInt()
+                "Dark" -> 0xFF14201A.toInt(); else -> colorFor(prefs.widgetColor)
+            }
+            val useImage = (prefs.widgetBgImage && bgImageFile(context).exists()) || (prefs.widgetVideoEnabled && prefs.widgetVideoFrames > 0)
+            val opacity = if (prefs.widgetStyle == "Transparent" && !useImage) 0
+                else prefs.widgetOpacity
+            return bgBitmap(baseColor, opacity, prefs.widgetCorner, context,
+                prefs.widgetGradient, useImage,
+                prefs.widgetBgZoom, prefs.widgetBgX, prefs.widgetBgY)
+        }
+
         private fun bgBitmap(
             color: Int, opacity: Int, cornerDp: Int, ctx: Context,
             gradient: Boolean, useImage: Boolean,
-            zoomPercent: Int = 100, offsetXPercent: Int = 0, offsetYPercent: Int = 0
+            zoomPercent: Int = 100, offsetXPercent: Int = 0, offsetYPercent: Int = 0,
+            outW: Int = 600, outH: Int = 400
         ): Bitmap {
-            val w = 600; val h = 400
+            val w = outW.coerceIn(200, 1200); val h = outH.coerceIn(150, 900)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val r = cornerDp * ctx.resources.displayMetrics.density * 2f
             val alpha = opacity.coerceIn(0, 100) * 255 / 100
+            val prefs2 = Prefs(ctx)
             val image = if (useImage) {
                 runCatching {
-                    val file = bgImageFile(ctx)
+                    val file = if (prefs2.widgetVideoEnabled && prefs2.widgetVideoFrames > 0)
+                        frameFile(ctx, prefs2.widgetVideoFrame.coerceIn(0, prefs2.widgetVideoFrames - 1))
+                    else bgImageFile(ctx)
                     if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)
                     else null
                 }.getOrNull()
@@ -111,7 +194,13 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             } else {
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     this.alpha = alpha
-                    if (gradient) {
+                    val preset = presetColors(Prefs(ctx).widgetDesignPreset)
+                    if (preset != null) {
+                        shader = LinearGradient(
+                            0f, 0f, w.toFloat(), h.toFloat(),
+                            preset, null, Shader.TileMode.CLAMP
+                        )
+                    } else if (gradient) {
                         shader = LinearGradient(
                             0f, 0f, w.toFloat(), h.toFloat(),
                             color, darken(color, 0.55f), Shader.TileMode.CLAMP
@@ -144,6 +233,42 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             return bmp
         }
 
+        private fun iconBitmap(context: Context, level: Int, fg: Int, prefs: Prefs): Bitmap {
+            if (prefs.widgetIconPhoto && iconPhotoFile(context).exists()) {
+                val size = 216
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                val img = BitmapFactory.decodeFile(iconPhotoFile(context).absolutePath)
+                if (img != null) {
+                    val scale = maxOf(size.toFloat() / img.width, size.toFloat() / img.height) *
+                        (prefs.widgetIconZoom.coerceIn(100, 300) / 100f)
+                    val dw = img.width * scale; val dh = img.height * scale
+                    val dest = RectF((size - dw) / 2f, (size - dh) / 2f, (size + dw) / 2f, (size + dh) / 2f)
+                    val r = prefs.widgetIconCorner.coerceIn(0, 50) / 100f * size
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    canvas.drawRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()), r, r, paint)
+                    paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+                    canvas.drawBitmap(img, null, dest, paint)
+                    return bmp
+                }
+            }
+            if (prefs.widgetVisual == "Bolt" || prefs.batteryIconStyle == "Bolt") {
+                val size = 216
+                val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bmp)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg }
+                val path = android.graphics.Path().apply {
+                    moveTo(size * 0.58f, size * 0.05f); lineTo(size * 0.25f, size * 0.55f)
+                    lineTo(size * 0.45f, size * 0.55f); lineTo(size * 0.38f, size * 0.95f)
+                    lineTo(size * 0.78f, size * 0.42f); lineTo(size * 0.55f, size * 0.42f)
+                    close()
+                }
+                canvas.drawPath(path, paint)
+                return bmp
+            }
+            return ringBitmap(level, fg)
+        }
+
         private fun updateWidget(context: Context, manager: AppWidgetManager, id: Int) {
             val snapshot = BatterySnapshot.read(context)
             val prefs = Prefs(context)
@@ -164,13 +289,15 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                 "Light" -> 0xFFF2F7F2.toInt(); "Transparent" -> 0xFF000000.toInt()
                 "Dark" -> 0xFF14201A.toInt(); else -> colorFor(prefs.widgetColor)
             }
-            val useImage = prefs.widgetBgImage && bgImageFile(context).exists()
+            val useImage = (prefs.widgetBgImage && bgImageFile(context).exists()) || (prefs.widgetVideoEnabled && prefs.widgetVideoFrames > 0)
             val opacity = if (prefs.widgetStyle == "Transparent" && !useImage) 0
                 else prefs.widgetOpacity
             views.setImageViewBitmap(R.id.widget_bg_image,
                 bgBitmap(baseColor, opacity, prefs.widgetCorner, context,
                     prefs.widgetGradient, useImage,
-                    prefs.widgetBgZoom, prefs.widgetBgX, prefs.widgetBgY))
+                    prefs.widgetBgZoom, prefs.widgetBgX, prefs.widgetBgY,
+                    outW = (widthDp * 2).coerceIn(200, 1200),
+                    outH = (heightDp * 2).coerceIn(150, 900)))
             val lightBg = prefs.widgetStyle == "Light" ||
                 (prefs.widgetStyle == "Colour" && prefs.widgetColor == "White")
             val fg = if (lightBg) 0xFF171D17.toInt() else 0xFFFFFFFF.toInt()
@@ -190,24 +317,22 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             val compact = prefs.widgetLayout == "Compact" || autoCompact
             val wide = prefs.widgetLayout == "Wide" || autoWide
             views.setViewVisibility(R.id.widget_ring,
-                if (prefs.widgetVisual == "Ring" && !compact) View.VISIBLE else View.GONE)
-            if (prefs.widgetVisual == "Ring") {
+                if (prefs.widgetVisual != "Bar" && prefs.widgetVisual != "None" && !compact)
+                    View.VISIBLE else View.GONE)
+            if (prefs.widgetVisual != "Bar" && prefs.widgetVisual != "None") {
                 val level = snapshot.levelPercent ?: 0
-                val ringColor = when {
+                val ringColor = if (prefs.widgetIconColor != "Auto")
+                    colorFor(prefs.widgetIconColor) else when {
                     snapshot.isCharging -> 0xFF2ECC71.toInt()
                     level <= 20 -> 0xFFE53935.toInt()
                     level <= 50 -> 0xFFFF9800.toInt()
                     else -> fg
                 }
                 views.setImageViewBitmap(R.id.widget_ring,
-                    ringBitmap(level, ringColor))
+                    iconBitmap(context, level, ringColor, prefs))
             }
             if (Build.VERSION.SDK_INT >= 31) {
-                val ringDp = when {
-                    autoCompact -> 38f
-                    autoWide || heightDp >= 180 -> 76f
-                    else -> 54f
-                }
+                val ringDp = prefs.widgetIconSize.toFloat().coerceIn(32f, 96f)
                 views.setViewLayoutWidth(R.id.widget_ring, ringDp,
                     TypedValue.COMPLEX_UNIT_DIP)
                 views.setViewLayoutHeight(R.id.widget_ring, ringDp,

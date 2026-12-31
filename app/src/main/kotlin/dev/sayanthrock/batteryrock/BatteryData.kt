@@ -154,5 +154,8 @@ data class BatterySample(
     val timeMs: Long,
     val levelPercent: Int,
     val charging: Boolean,
-    val temperatureC: Float?
+    val temperatureC: Float?,
+    val chargeCounterMah: Int? = null,
+    val cycleCount: Int? = null,
+    val wattage: Float? = null
 )

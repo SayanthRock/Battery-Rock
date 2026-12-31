@@ -14,6 +14,8 @@ import android.os.Build
 import android.os.IBinder
 import android.Manifest
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationCompat
 
@@ -56,7 +58,7 @@ class MonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // If the system kills us, only restart when the user left
         // monitoring (or an alert) switched on.
-        return if (prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled) {
+        return if (prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled) {
             START_STICKY
         } else {
             stopSelf()
@@ -103,10 +105,69 @@ class MonitorService : Service() {
             prefs.lastChargeAlertLevel = -1
         }
 
+        // Low (default 20%) and full (default 100%) alerts: sound + notification.
+        if (level != null) {
+            if (prefs.lowAlertEnabled && !snapshot.isCharging &&
+                level <= prefs.lowAlertPercent && prefs.lastLowAlertLevel > prefs.lowAlertPercent
+            ) {
+                notifyAlert(ALERT_LOW_ID, "Battery low: $level%",
+                    "Battery reached your ${prefs.lowAlertPercent}% alert. Please charge.")
+                ChargeSound.playAlert(this, full = false)
+                prefs.lastLowAlertLevel = level
+            }
+            if (level > prefs.lowAlertPercent + 2) prefs.lastLowAlertLevel = level
+            if (prefs.fullAlertEnabled && snapshot.isCharging &&
+                level >= prefs.fullAlertPercent && prefs.lastFullAlertLevel < prefs.fullAlertPercent
+            ) {
+                notifyAlert(ALERT_FULL_ID, "Battery full: $level%",
+                    "Battery reached your ${prefs.fullAlertPercent}% alert. You can unplug.")
+                ChargeSound.playAlert(this, full = true)
+                prefs.lastFullAlertLevel = level
+            }
+            if (level < prefs.fullAlertPercent - 2 || !snapshot.isCharging) {
+                if (level < prefs.fullAlertPercent - 2) prefs.lastFullAlertLevel = level
+            }
+        }
+
+        // Bad/slow charger warning from real calculated watts only.
+        val watts = snapshot.wattage
+        if (prefs.badChargerEnabled && snapshot.isCharging && watts != null &&
+            watts > 0.1f && watts < 5f && (level ?: 0) < 90 &&
+            !prefs.lastBadChargerWarned
+        ) {
+            notifyAlert(ALERT_CHARGER_ID, "Slow charger: ${"%.1f".format(watts)} W",
+                "Charging power is very low. Check the charger and cable. " +
+                    "Near full battery this can be normal.")
+            ChargeSound.playAlert(this, full = false)
+            prefs.lastBadChargerWarned = true
+        }
+        if (!snapshot.isCharging) prefs.lastBadChargerWarned = false
+
+        // Night charge-stop reminder (default 80%, 22:00-07:00), once per night.
+        if (prefs.nightReminderEnabled && snapshot.isCharging && level != null &&
+            level >= prefs.nightReminderPercent
+        ) {
+            val cal = java.util.Calendar.getInstance()
+            val hour = cal.get(java.util.Calendar.HOUR_OF_DAY)
+            val startH = prefs.nightStartHour; val endH = prefs.nightEndHour
+            val inNight = if (startH <= endH) hour in startH until endH
+                else hour >= startH || hour < endH
+            val dayKey = cal.get(java.util.Calendar.YEAR) * 1000 +
+                cal.get(java.util.Calendar.DAY_OF_YEAR)
+            if (inNight && prefs.lastNightReminderDay != dayKey) {
+                notifyAlert(ALERT_NIGHT_ID, "Night charge $level%",
+                    "Battery reached your night ${prefs.nightReminderPercent}% reminder. " +
+                        "Unplug to protect battery health, or keep charging if you need full.")
+                ChargeSound.playAlert(this, full = true)
+                prefs.lastNightReminderDay = dayKey
+            }
+        }
+
         val temp = snapshot.temperatureC
         if (prefs.tempAlertEnabled && temp != null) {
             val limit = prefs.tempAlertC
             if (temp >= limit && prefs.lastTempAlertLevel < limit) {
+                ChargeSound.playAlert(this, full = false)
                 notifyAlert(
                     ALERT_TEMP_ID,
                     "Battery is warm: ${"%.1f".format(temp)}°C",
@@ -163,36 +224,26 @@ class MonitorService : Service() {
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setVibrate(longArrayOf(0, 250, 150, 250))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .build()
         getSystemService(NotificationManager::class.java)?.notify(id, notification)
     }
 
-    private fun createChannels() {
-        val manager = getSystemService(NotificationManager::class.java) ?: return
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_MONITOR,
-                "Battery monitoring",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply { description = "Live battery level while monitoring is on" }
-        )
-        manager.createNotificationChannel(
-            NotificationChannel(
-                CHANNEL_ALERTS,
-                "Battery alerts",
-                NotificationManager.IMPORTANCE_HIGH
-            ).apply { description = "Charge and temperature alerts you set" }
-        )
-    }
+    private fun createChannels() = ensureChannels(this)
 
     companion object {
-        private const val CHANNEL_MONITOR = "battery_monitor"
-        private const val CHANNEL_ALERTS = "battery_alerts"
+        private const val CHANNEL_MONITOR = "battery_monitor_v2"
+        private const val CHANNEL_ALERTS = "battery_alerts_v2"
         private const val NOTIFICATION_ID = 1001
         private const val ALERT_CHARGE_ID = 1002
         private const val ALERT_TEMP_ID = 1003
         private const val TEST_ID = 1004
+        private const val ALERT_LOW_ID = 1005
+        private const val ALERT_FULL_ID = 1006
+        private const val ALERT_CHARGER_ID = 1007
+        private const val ALERT_NIGHT_ID = 1008
 
         fun notificationsAllowed(context: Context): Boolean {
             if (Build.VERSION.SDK_INT >= 33 &&
@@ -211,17 +262,30 @@ class MonitorService : Service() {
         fun ensureChannels(context: Context) {
             val manager = context.getSystemService(NotificationManager::class.java)
                 ?: return
+            // Old channels could be stuck silent (Android locks channel
+            // sound/importance after creation); remove them, use v2 ids.
+            runCatching { manager.deleteNotificationChannel("battery_alerts") }
+            runCatching { manager.deleteNotificationChannel("battery_monitor") }
+            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            val audioAttrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
             manager.createNotificationChannel(
                 NotificationChannel(CHANNEL_MONITOR, "Battery monitoring",
                     NotificationManager.IMPORTANCE_LOW).apply {
                     description = "Live battery level while monitoring is on"
+                    setShowBadge(false)
                 }
             )
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ALERTS, "Battery alerts",
+                NotificationChannel(CHANNEL_ALERTS, "Battery alerts (sound)",
                     NotificationManager.IMPORTANCE_HIGH).apply {
-                    description = "Charge and temperature alerts you set"
+                    description = "Charge, temperature and test alerts with sound"
+                    setSound(sound, audioAttrs)
                     enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 250, 150, 250)
+                    enableLights(true)
                 }
             )
         }
@@ -250,6 +314,8 @@ class MonitorService : Service() {
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION))
+            .setVibrate(longArrayOf(0, 250, 150, 250))
                 .build()
             context.getSystemService(NotificationManager::class.java)
                 ?.notify(TEST_ID, notification)
@@ -259,7 +325,7 @@ class MonitorService : Service() {
         /** Starts or stops the service to match the user's switches. */
         fun sync(context: Context): Boolean {
             val prefs = Prefs(context)
-            val shouldRun = prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled
+            val shouldRun = prefs.monitoring || prefs.chargeAlertEnabled || prefs.tempAlertEnabled || prefs.lowAlertEnabled || prefs.fullAlertEnabled || prefs.badChargerEnabled || prefs.nightReminderEnabled
             val intent = Intent(context, MonitorService::class.java)
             return runCatching {
                 if (shouldRun) context.startForegroundService(intent)

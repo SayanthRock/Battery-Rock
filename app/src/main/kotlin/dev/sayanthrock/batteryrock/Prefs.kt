@@ -31,6 +31,123 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean(KEY_DYNAMIC, true)
         set(value) = prefs.edit().putBoolean(KEY_DYNAMIC, value).apply()
 
+    var setupDone: Boolean
+        get() = prefs.getBoolean(KEY_SETUP_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SETUP_DONE, value).apply()
+
+    var chargeSoundEnabled: Boolean
+        get() = prefs.getBoolean("charge_sound_on", true)
+        set(v) = prefs.edit().putBoolean("charge_sound_on", v).apply()
+    var unplugSoundEnabled: Boolean
+        get() = prefs.getBoolean("unplug_sound_on", true)
+        set(v) = prefs.edit().putBoolean("unplug_sound_on", v).apply()
+    var chargeSoundUri: String?
+        get() = prefs.getString("charge_sound_uri", null)
+        set(v) = prefs.edit().putString("charge_sound_uri", v).apply()
+    var chargeSoundName: String?
+        get() = prefs.getString("charge_sound_name", null)
+        set(v) = prefs.edit().putString("charge_sound_name", v).apply()
+    var unplugSoundUri: String?
+        get() = prefs.getString("unplug_sound_uri", null)
+        set(v) = prefs.edit().putString("unplug_sound_uri", v).apply()
+    var unplugSoundName: String?
+        get() = prefs.getString("unplug_sound_name", null)
+        set(v) = prefs.edit().putString("unplug_sound_name", v).apply()
+    var soundVolume: Int
+        get() = prefs.getInt("sound_volume", 80)
+        set(v) = prefs.edit().putInt("sound_volume", v).apply()
+
+    var lowAlertEnabled: Boolean
+        get() = prefs.getBoolean("low_alert_on", true)
+        set(v) = prefs.edit().putBoolean("low_alert_on", v).apply()
+    var lowAlertPercent: Int
+        get() = prefs.getInt("low_alert_percent", 20)
+        set(v) = prefs.edit().putInt("low_alert_percent", v).apply()
+    var fullAlertEnabled: Boolean
+        get() = prefs.getBoolean("full_alert_on", true)
+        set(v) = prefs.edit().putBoolean("full_alert_on", v).apply()
+    var fullAlertPercent: Int
+        get() = prefs.getInt("full_alert_percent", 100)
+        set(v) = prefs.edit().putInt("full_alert_percent", v).apply()
+    var lowSoundUri: String?
+        get() = prefs.getString("low_sound_uri", null)
+        set(v) = prefs.edit().putString("low_sound_uri", v).apply()
+    var lowSoundName: String?
+        get() = prefs.getString("low_sound_name", null)
+        set(v) = prefs.edit().putString("low_sound_name", v).apply()
+    var fullSoundUri: String?
+        get() = prefs.getString("full_sound_uri", null)
+        set(v) = prefs.edit().putString("full_sound_uri", v).apply()
+    var fullSoundName: String?
+        get() = prefs.getString("full_sound_name", null)
+        set(v) = prefs.edit().putString("full_sound_name", v).apply()
+    var lastLowAlertLevel: Int
+        get() = prefs.getInt("last_low_alert", -1)
+        set(v) = prefs.edit().putInt("last_low_alert", v).apply()
+    var lastFullAlertLevel: Int
+        get() = prefs.getInt("last_full_alert", -1)
+        set(v) = prefs.edit().putInt("last_full_alert", v).apply()
+    var lockScreenAnimEnabled: Boolean
+        get() = prefs.getBoolean("lock_screen_anim", false)
+        set(v) = prefs.edit().putBoolean("lock_screen_anim", v).apply()
+
+    var badChargerEnabled: Boolean
+        get() = prefs.getBoolean("bad_charger_on", true)
+        set(v) = prefs.edit().putBoolean("bad_charger_on", v).apply()
+    var lastBadChargerWarned: Boolean
+        get() = prefs.getBoolean("bad_charger_warned", false)
+        set(v) = prefs.edit().putBoolean("bad_charger_warned", v).apply()
+
+    var nightReminderEnabled: Boolean
+        get() = prefs.getBoolean("night_reminder_on", true)
+        set(v) = prefs.edit().putBoolean("night_reminder_on", v).apply()
+    var nightReminderPercent: Int
+        get() = prefs.getInt("night_reminder_percent", 80)
+        set(v) = prefs.edit().putInt("night_reminder_percent", v).apply()
+    var nightStartHour: Int
+        get() = prefs.getInt("night_start_hour", 22)
+        set(v) = prefs.edit().putInt("night_start_hour", v).apply()
+    var nightEndHour: Int
+        get() = prefs.getInt("night_end_hour", 7)
+        set(v) = prefs.edit().putInt("night_end_hour", v).apply()
+    var lastNightReminderDay: Int
+        get() = prefs.getInt("last_night_reminder_day", -1)
+        set(v) = prefs.edit().putInt("last_night_reminder_day", v).apply()
+
+    var widgetDesignPreset: String
+        get() = prefs.getString("widget_design_preset", "None") ?: "None"
+        set(v) = prefs.edit().putString("widget_design_preset", v).commit().let {}
+    var widgetVideoEnabled: Boolean
+        get() = prefs.getBoolean("widget_video_on", false)
+        set(v) = prefs.edit().putBoolean("widget_video_on", v).commit().let {}
+    var widgetVideoLoop: Boolean
+        get() = prefs.getBoolean("widget_video_loop", true)
+        set(v) = prefs.edit().putBoolean("widget_video_loop", v).commit().let {}
+    var widgetVideoSpeed: String
+        get() = prefs.getString("widget_video_speed", "1x") ?: "1x"
+        set(v) = prefs.edit().putString("widget_video_speed", v).commit().let {}
+    var widgetVideoFrame: Int
+        get() = prefs.getInt("widget_video_frame", 0)
+        set(v) = prefs.edit().putInt("widget_video_frame", v).commit().let {}
+    var widgetVideoFrames: Int
+        get() = prefs.getInt("widget_video_frames", 0)
+        set(v) = prefs.edit().putInt("widget_video_frames", v).commit().let {}
+    var widgetIconColor: String
+        get() = prefs.getString("widget_icon_color", "Auto") ?: "Auto"
+        set(v) = prefs.edit().putString("widget_icon_color", v).commit().let {}
+    var widgetIconSize: Int
+        get() = prefs.getInt("widget_icon_size", 54)
+        set(v) = prefs.edit().putInt("widget_icon_size", v).commit().let {}
+    var widgetIconPhoto: Boolean
+        get() = prefs.getBoolean("widget_icon_photo", false)
+        set(v) = prefs.edit().putBoolean("widget_icon_photo", v).commit().let {}
+    var widgetIconZoom: Int
+        get() = prefs.getInt("widget_icon_zoom", 100)
+        set(v) = prefs.edit().putInt("widget_icon_zoom", v).commit().let {}
+    var widgetIconCorner: Int
+        get() = prefs.getInt("widget_icon_corner", 50)
+        set(v) = prefs.edit().putInt("widget_icon_corner", v).commit().let {}
+
     var monitoring: Boolean
         get() = prefs.getBoolean(KEY_MONITORING, false)
         set(value) = prefs.edit().putBoolean(KEY_MONITORING, value).apply()
@@ -44,7 +161,7 @@ class Prefs(context: Context) {
         set(value) = prefs.edit().putInt(KEY_CHARGE_ALERT_PERCENT, value).apply()
 
     var tempAlertEnabled: Boolean
-        get() = prefs.getBoolean(KEY_TEMP_ALERT, false)
+        get() = prefs.getBoolean(KEY_TEMP_ALERT, true)
         set(value) = prefs.edit().putBoolean(KEY_TEMP_ALERT, value).apply()
 
     var tempAlertC: Int
@@ -182,7 +299,10 @@ class Prefs(context: Context) {
                         item.getDouble("temp").toFloat()
                     } else {
                         null
-                    }
+                    },
+                    chargeCounterMah = if (item.has("mah")) item.getInt("mah") else null,
+                    cycleCount = if (item.has("cyc")) item.getInt("cyc") else null,
+                    wattage = if (item.has("w")) item.getDouble("w").toFloat() else null
                 )
             }
         }.getOrDefault(emptyList())
@@ -233,6 +353,7 @@ class Prefs(context: Context) {
         const val KEY_HOOK_ALARMS = "hook_telemetry_alarms"
         const val KEY_HOOK_WAKELOCK = "hook_wakelock_cap"
 
+        private const val KEY_SETUP_DONE = "setup_done"
         private const val KEY_THEME = "theme_mode"
         private const val KEY_DYNAMIC = "dynamic_color"
         private const val KEY_MONITORING = "monitoring"
