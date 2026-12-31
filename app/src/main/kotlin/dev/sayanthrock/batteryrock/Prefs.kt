@@ -177,6 +177,102 @@ class Prefs(context: Context) {
         get() = prefs.getBoolean("status_overlay", false)
         set(v) = prefs.edit().putBoolean("status_overlay", v).apply()
 
+
+    // ---- Ampere-style extras (own implementation, all free) ----
+    var appLanguage: String
+        get() = prefs.getString("app_language", "English") ?: "English"
+        set(v) = prefs.edit().putString("app_language", v).apply()
+    var tempUnit: String
+        get() = prefs.getString("temp_unit", "Celsius") ?: "Celsius"
+        set(v) = prefs.edit().putString("temp_unit", v).apply()
+    var dualCellMode: Boolean
+        get() = prefs.getBoolean("dual_cell_mode", false)
+        set(v) = prefs.edit().putBoolean("dual_cell_mode", v).apply()
+    var alarmSoundEnabled: Boolean
+        get() = prefs.getBoolean("alarm_sound_on", true)
+        set(v) = prefs.edit().putBoolean("alarm_sound_on", v).apply()
+    var alarmToneUri: String?
+        get() = prefs.getString("alarm_tone_uri", null)
+        set(v) = prefs.edit().putString("alarm_tone_uri", v).apply()
+    var alarmToneName: String?
+        get() = prefs.getString("alarm_tone_name", null)
+        set(v) = prefs.edit().putString("alarm_tone_name", v).apply()
+    var notifFormat: String
+        get() = prefs.getString("notif_format", "Detailed") ?: "Detailed"
+        set(v) = prefs.edit().putString("notif_format", v).apply()
+    var showOnLockScreen: Boolean
+        get() = prefs.getBoolean("show_on_lock", true)
+        set(v) = prefs.edit().putBoolean("show_on_lock", v).apply()
+    var aodActivation: String
+        get() = prefs.getString("aod_activation", "When charging") ?: "When charging"
+        set(v) = prefs.edit().putString("aod_activation", v).apply()
+    var clockStyle: String
+        get() = prefs.getString("clock_style", "Digital") ?: "Digital"
+        set(v) = prefs.edit().putString("clock_style", v).apply()
+    var speedoStyle: String
+        get() = prefs.getString("speedo_style", "Ring") ?: "Ring"
+        set(v) = prefs.edit().putString("speedo_style", v).apply()
+    var speedoColor: String
+        get() = prefs.getString("speedo_color", "Green") ?: "Green"
+        set(v) = prefs.edit().putString("speedo_color", v).apply()
+    var speedoBrightness: Int
+        get() = prefs.getInt("speedo_brightness", 100)
+        set(v) = prefs.edit().putInt("speedo_brightness", v).apply()
+    var detailsStyle: String
+        get() = prefs.getString("details_style", "Chips") ?: "Chips"
+        set(v) = prefs.edit().putString("details_style", v).apply()
+    var showWatts: Boolean
+        get() = prefs.getBoolean("show_watts", true)
+        set(v) = prefs.edit().putBoolean("show_watts", v).apply()
+    var percentPrimary: Boolean
+        get() = prefs.getBoolean("percent_primary", true)
+        set(v) = prefs.edit().putBoolean("percent_primary", v).apply()
+    var moreInfoButton: Boolean
+        get() = prefs.getBoolean("more_info_button", true)
+        set(v) = prefs.edit().putBoolean("more_info_button", v).apply()
+    var mediaControls: Boolean
+        get() = prefs.getBoolean("media_controls", false)
+        set(v) = prefs.edit().putBoolean("media_controls", v).apply()
+    var aodNotifications: Boolean
+        get() = prefs.getBoolean("aod_notifications", false)
+        set(v) = prefs.edit().putBoolean("aod_notifications", v).apply()
+    var torchHold: Boolean
+        get() = prefs.getBoolean("torch_hold", true)
+        set(v) = prefs.edit().putBoolean("torch_hold", v).apply()
+    var cameraHold: Boolean
+        get() = prefs.edit().let { prefs.getBoolean("camera_hold", true) }
+        set(v) = prefs.edit().putBoolean("camera_hold", v).apply()
+    var powerSavingScreen: Boolean
+        get() = prefs.getBoolean("power_saving_screen", false)
+        set(v) = prefs.edit().putBoolean("power_saving_screen", v).apply()
+    var dimAfter: String
+        get() = prefs.getString("dim_after", "Never") ?: "Never"
+        set(v) = prefs.edit().putString("dim_after", v).apply()
+    var hideAfter: String
+        get() = prefs.getString("hide_after", "Never") ?: "Never"
+        set(v) = prefs.edit().putString("hide_after", v).apply()
+    var hideSchedule: Boolean
+        get() = prefs.getBoolean("hide_schedule", false)
+        set(v) = prefs.edit().putBoolean("hide_schedule", v).apply()
+    var hideFromHour: Int
+        get() = prefs.getInt("hide_from_hour", 22)
+        set(v) = prefs.edit().putInt("hide_from_hour", v).apply()
+    var hideUntilHour: Int
+        get() = prefs.getInt("hide_until_hour", 6)
+        set(v) = prefs.edit().putInt("hide_until_hour", v).apply()
+    var doubleTapExit: Boolean
+        get() = prefs.getBoolean("double_tap_exit", true)
+        set(v) = prefs.edit().putBoolean("double_tap_exit", v).apply()
+    var oledShift: Boolean
+        get() = prefs.getBoolean("oled_shift", true)
+        set(v) = prefs.edit().putBoolean("oled_shift", v).apply()
+    var dateFormatStyle: String
+        get() = prefs.getString("date_format_style", "EEE, d MMM") ?: "EEE, d MMM"
+        set(v) = prefs.edit().putString("date_format_style", v).apply()
+    var use24Hour: Boolean
+        get() = prefs.getBoolean("use_24_hour", false)
+        set(v) = prefs.edit().putBoolean("use_24_hour", v).apply()
+
     var monitoring: Boolean
         get() = prefs.getBoolean(KEY_MONITORING, false)
         set(value) = prefs.edit().putBoolean(KEY_MONITORING, value).apply()
@@ -331,7 +427,9 @@ class Prefs(context: Context) {
                     },
                     chargeCounterMah = if (item.has("mah")) item.getInt("mah") else null,
                     cycleCount = if (item.has("cyc")) item.getInt("cyc") else null,
-                    wattage = if (item.has("w")) item.getDouble("w").toFloat() else null
+                    wattage = if (item.has("w")) item.getDouble("w").toFloat() else null,
+                    currentMa = if (item.has("ma")) item.getInt("ma") else null,
+                    voltageV = if (item.has("v")) item.getDouble("v").toFloat() else null
                 )
             }
         }.getOrDefault(emptyList())
@@ -345,7 +443,7 @@ class Prefs(context: Context) {
         // Avoid filling history with duplicates: record at most every
         // 5 minutes unless the level or charging state changed.
         if (last != null &&
-            now - last.timeMs < 5 * 60_000L &&
+            now - last.timeMs < 60_000L &&
             last.levelPercent == level &&
             last.charging == snapshot.isCharging
         ) {
@@ -355,7 +453,12 @@ class Prefs(context: Context) {
             timeMs = now,
             levelPercent = level,
             charging = snapshot.isCharging,
-            temperatureC = snapshot.temperatureC
+            temperatureC = snapshot.temperatureC,
+            chargeCounterMah = snapshot.chargeCounterMah,
+            cycleCount = snapshot.cycleCount,
+            wattage = snapshot.wattage,
+            currentMa = snapshot.currentMa,
+            voltageV = snapshot.voltageV
         )).takeLast(MAX_SAMPLES)
 
         val array = JSONArray()
@@ -365,6 +468,11 @@ class Prefs(context: Context) {
                 .put("l", sample.levelPercent)
                 .put("c", sample.charging)
             sample.temperatureC?.let { item.put("temp", it.toDouble()) }
+            sample.chargeCounterMah?.let { item.put("mah", it) }
+            sample.cycleCount?.let { item.put("cyc", it) }
+            sample.wattage?.let { item.put("w", it.toDouble()) }
+            sample.currentMa?.let { item.put("ma", it) }
+            sample.voltageV?.let { item.put("v", it.toDouble()) }
             array.put(item)
         }
         prefs.edit().putString(KEY_SAMPLES, array.toString()).apply()

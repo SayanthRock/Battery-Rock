@@ -38,6 +38,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -172,6 +174,7 @@ private fun BatteryRockApp() {
     var dynamicColor by remember { mutableStateOf(prefs.dynamicColor) }
     var tab by remember { mutableStateOf(Tab.HOME) }
     var showSetup by remember { mutableStateOf(!prefs.setupDone) }
+    var showSplash by remember { mutableStateOf(true) }
     var snapshot by remember { mutableStateOf(BatterySnapshot.read(context)) }
 
     // If monitoring/alerts were left on, restart the service when the
@@ -228,6 +231,7 @@ private fun BatteryRockApp() {
     }
 
     MaterialTheme(colorScheme = colorScheme) {
+      Box(Modifier.fillMaxSize()) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
@@ -324,6 +328,100 @@ private fun BatteryRockApp() {
                     }
                 }
             }
+        }
+        if (showSplash) {
+            SplashOverlay(reducedMotion = prefs.lockReducedMotion) { showSplash = false }
+        }
+      }
+    }
+}
+
+
+/**
+ * Premium opening animation: percentage counts 0 -> 100 quickly,
+ * then the Battery-Rock logo appears, then it fades into setup
+ * (first open) or Home. About 1.4s total, tap to skip, and
+ * reduced-motion / animator-off shows it almost instantly.
+ */
+@Composable
+private fun SplashOverlay(reducedMotion: Boolean, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val animatorOff = remember {
+        runCatching {
+            android.provider.Settings.Global.getFloat(
+                context.contentResolver,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        }.getOrDefault(false)
+    }
+    val instant = reducedMotion || animatorOff
+    var percent by remember { mutableIntStateOf(0) }
+    var showLogo by remember { mutableStateOf(instant) }
+    var fading by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (instant) {
+            percent = 100
+            kotlinx.coroutines.delay(250)
+            onDone()
+            return@LaunchedEffect
+        }
+        // 0 -> 100 in ~0.9s with ease-out steps.
+        var p = 0
+        while (p < 100) {
+            p = minOf(100, p + when {
+                p < 60 -> 6; p < 85 -> 4; else -> 2
+            })
+            percent = p
+            kotlinx.coroutines.delay(38)
+        }
+        showLogo = true
+        kotlinx.coroutines.delay(520)
+        fading = true
+        kotlinx.coroutines.delay(260)
+        onDone()
+    }
+    val alpha by animateFloatAsState(if (fading) 0f else 1f, tween(260), label = "splashFade")
+    val ringProgress by animateFloatAsState(percent / 100f, tween(120), label = "splashRing")
+    val logoScale by animateFloatAsState(if (showLogo) 1f else 0.7f,
+        tween(420, easing = FastOutSlowInEasing), label = "splashLogo")
+    Box(
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(
+                MaterialTheme.colorScheme.primaryContainer,
+                MaterialTheme.colorScheme.background)))
+            .clickable { onDone() }
+            .graphicsLayer { this.alpha = alpha },
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.Center) {
+                val trackColor = MaterialTheme.colorScheme.surfaceVariant
+                Canvas(Modifier.size(220.dp)) {
+                    drawArc(trackColor, -90f, 360f, false,
+                        style = Stroke(16f, cap = StrokeCap.Round))
+                    drawArc(Color(0xFF2ECC71), -90f, ringProgress * 360f, false,
+                        style = Stroke(16f, cap = StrokeCap.Round))
+                }
+                if (showLogo) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = logoScale; scaleY = logoScale
+                        }) {
+                        Icon(Icons.Filled.BatteryChargingFull, contentDescription = "Battery-Rock",
+                            modifier = Modifier.size(72.dp),
+                            tint = MaterialTheme.colorScheme.primary)
+                        Text("Battery-Rock", style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    Text("$percent%", style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary)
+                }
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(if (showLogo) "Real battery data. All free." else "Opening… tap to skip",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -516,12 +614,17 @@ private fun SetupScreen(
     val permissionLauncher = rememberNotificationPermissionLauncher { refresh++; MonitorService.sync(context) }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
         Text("Welcome to Battery-Rock", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         Text("Set up in one screen. Everything can be changed later in Settings.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
+        OnboardingExtrasCard(prefs, BatterySnapshot.read(context))
+        Spacer(Modifier.height(10.dp))
+        PermissionsRequiredCard(prefs)
+        Spacer(Modifier.height(10.dp))
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -675,6 +778,8 @@ private fun HomeScreen(
             }
         }
 
+        item { LiveMetricsCard(prefs, snapshot) }
+        item { DetailsExtrasCard(prefs, snapshot) }
         item { TodayCard(prefs, snapshot) }
         item { TopAppsTodayCard(prefs, snapshot) }
         item { SectionTitle("Real battery data — tap any card") }
@@ -683,7 +788,7 @@ private fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     InfoCard(
                         "Temperature",
-                        snapshot.temperatureC?.let { "${"%.1f".format(it)} °C" } ?: "Unknown",
+                        formatTemp(prefs, snapshot.temperatureC),
                         Modifier.weight(1f),
                         fraction = snapshot.temperatureC?.let { it / 50f },
                         fractionLabel = snapshot.temperatureC?.let {
@@ -1899,6 +2004,7 @@ private fun AppsScreen(prefs: Prefs, snapshot: BatterySnapshot) {
             }
             val graphApps = apps
             if (!graphApps.isNullOrEmpty()) {
+                item { UsageSummaryCard(prefs, graphApps.size, graphApps.firstOrNull()?.label) }
                 item { AppUsageGraphCard(graphApps, prefs, snapshot, periodDays) }
             }
             item {
@@ -2189,6 +2295,7 @@ private fun HistoryScreen(prefs: Prefs, snapshot: BatterySnapshot) {
                 }
             }
         }
+        item { HistoryExtrasCard(prefs, snapshot) }
         item { HealthGraphCard(samples, snapshot) }
         item { ChargingSessionsCard(samples) }
         if (samples.size >= 2) {
@@ -3331,6 +3438,12 @@ private fun SettingsScreen(
             }
         }
 
+        item { SectionTitle("General") }
+        item { GeneralExtrasCard(prefs) }
+        item { SectionTitle("Alerts") }
+        item { AlertsExtrasCard(prefs) }
+        item { SectionTitle("Charging screen design") }
+        item { DesignExtrasCard(prefs) }
         item { SectionTitle("Monitoring and alerts") }
         item { NotificationStatusCard() }
         item {

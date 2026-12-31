@@ -32,7 +32,9 @@ object ChargeSound {
     /** 20% / 100% level alert sound (own audio or default tone). */
     fun playAlert(context: Context, full: Boolean) {
         val prefs = Prefs(context)
-        val uri = if (full) prefs.fullSoundUri else prefs.lowSoundUri
+        if (!prefs.alarmSoundEnabled) return
+        val uri = prefs.alarmToneUri
+            ?: if (full) prefs.fullSoundUri else prefs.lowSoundUri
         val volume = prefs.soundVolume.coerceIn(0, 100) / 100f
         if (volume <= 0f) return
         if (uri.isNullOrBlank()) {

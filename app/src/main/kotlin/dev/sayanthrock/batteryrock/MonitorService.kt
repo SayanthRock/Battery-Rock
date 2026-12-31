@@ -256,8 +256,8 @@ class MonitorService : Service() {
                 ChargeSound.playAlert(this, full = false)
                 notifyAlert(
                     ALERT_TEMP_ID,
-                    "Battery is warm: ${"%.1f".format(temp)}°C",
-                    "Your temperature alert was set to $limit°C."
+                    "Battery is warm: " + formatTemp(prefs, temp),
+                    "Your temperature alert was set to " + formatTemp(prefs, limit.toFloat()) + "."
                 )
                 prefs.lastTempAlertLevel = temp.toInt()
             }
@@ -269,7 +269,7 @@ class MonitorService : Service() {
 
     private fun buildNotification(snapshot: BatterySnapshot): Notification {
         val levelText = snapshot.levelPercent?.let { "$it%" } ?: "Unknown level"
-        val tempText = snapshot.temperatureC?.let { " · ${"%.1f".format(it)}°C" } ?: ""
+        val tempText = snapshot.temperatureC?.let { " · " + formatTemp(prefs, it) } ?: ""
         val openIntent = PendingIntent.getActivity(
             this,
             0,
@@ -299,10 +299,17 @@ class MonitorService : Service() {
         } else {
             builder.setSmallIcon(android.R.drawable.ic_lock_idle_charging)
         }
+        val body = when (prefs.notifFormat) {
+            "Compact" -> "${snapshot.statusLabel}$watts"
+            "Percent" -> levelText
+            else -> "${snapshot.powerSourceLabel}$tempText$eta$watts"
+        }
         return builder
             .setContentTitle("Battery $levelText · ${snapshot.statusLabel}")
-            .setContentText("${snapshot.powerSourceLabel}$tempText$eta$watts")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("${snapshot.powerSourceLabel}$tempText$eta$watts"))
+            .setContentText(body)
+            .setVisibility(if (prefs.showOnLockScreen)
+                NotificationCompat.VISIBILITY_PUBLIC else NotificationCompat.VISIBILITY_SECRET)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(openIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

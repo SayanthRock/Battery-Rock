@@ -140,6 +140,14 @@ data class BatterySnapshot(
                 voltageRaw > 100 -> voltageRaw / 1000f          // millivolts
                 else -> voltageRaw.toFloat()                    // already volts
             }?.takeIf { it in 2f..6f }
+            // Dual-cell phones (many OnePlus/iQOO/realme) report half the
+            // real pack voltage, so measured watts look half. Only when
+            // the user turns Dual Cell mode on do we double it.
+            val dualCell = runCatching {
+                context.getSharedPreferences("battery_rock", Context.MODE_PRIVATE)
+                    .getBoolean("dual_cell_mode", false)
+            }.getOrDefault(false)
+            val correctedVoltageV = if (dualCell && voltageV != null) voltageV * 2f else voltageV
 
             // Vendor fast-charge evidence: scan battery extras for
             // VOOC/SUPERVOOC/fast-charge flags realme/OPPO may include.
@@ -208,7 +216,7 @@ data class BatterySnapshot(
                 ) ?: BatteryManager.BATTERY_HEALTH_UNKNOWN,
                 plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0,
                 temperatureC = if (tempTenths == Int.MIN_VALUE) null else tempTenths / 10f,
-                voltageV = voltageV,
+                voltageV = correctedVoltageV,
                 currentMa = if (currentUa == Int.MIN_VALUE) null else currentUa / 1000,
                 chargeCounterMah = if (chargeCounterUah == Int.MIN_VALUE || chargeCounterUah <= 0) {
                     null
@@ -241,5 +249,7 @@ data class BatterySample(
     val temperatureC: Float?,
     val chargeCounterMah: Int? = null,
     val cycleCount: Int? = null,
-    val wattage: Float? = null
+    val wattage: Float? = null,
+    val currentMa: Int? = null,
+    val voltageV: Float? = null
 )
