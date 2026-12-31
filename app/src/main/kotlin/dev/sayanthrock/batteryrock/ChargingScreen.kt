@@ -15,7 +15,12 @@ import android.os.Bundle
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -49,10 +54,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -83,6 +91,8 @@ class ChargingActivity : ComponentActivity() {
                 val context = LocalContext.current
                 var snapshot by remember { mutableStateOf(BatterySnapshot.read(context)) }
                 var tick by remember { mutableIntStateOf(0) }
+                var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
+                var snapshotAtMs by remember { mutableStateOf(System.currentTimeMillis()) }
                 var dimmed by remember { mutableStateOf(false) }
                 var showMore by remember { mutableStateOf(false) }
                 var torchOn by remember { mutableStateOf(false) }
@@ -91,6 +101,7 @@ class ChargingActivity : ComponentActivity() {
                         override fun onReceive(c: Context, intent: Intent) {
                             if (intent.action == Intent.ACTION_POWER_DISCONNECTED) finish()
                             snapshot = BatterySnapshot.read(c)
+                            snapshotAtMs = System.currentTimeMillis()
                         }
                     }
                     val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
@@ -103,6 +114,10 @@ class ChargingActivity : ComponentActivity() {
                 // Clock + OLED shift tick.
                 LaunchedEffect(Unit) {
                     while (true) { delay(20_000); tick++ }
+                }
+                // Decimal counting tick (69.29% -> 69.30% -> ...).
+                LaunchedEffect(Unit) {
+                    while (true) { delay(100); nowMs = System.currentTimeMillis() }
                 }
                 fun afterMs(label: String): Long? = when (label) {
                     "30s" -> 30_000L; "1m" -> 60_000L; "5m" -> 300_000L
@@ -121,10 +136,36 @@ class ChargingActivity : ComponentActivity() {
                 }
                 val reduced = prefs.lockReducedMotion
                 val level = snapshot.levelPercent ?: 0
+                // Precise decimal level: real remaining mAh / design
+                // capacity when the phone exposes both; between readings
+                // it counts smoothly at the measured charging rate.
+                // Without precise data it counts within the current
+                // percent only, labelled as an estimate below.
+                val preciseBase = snapshot.precisePercent ?: level.toFloat()
+                val rateCurrentMa = snapshot.currentMa
+                val rateDesignMah = snapshot.designCapacityMah
+                val ratePerSec = if (snapshot.isCharging &&
+                    rateCurrentMa != null && rateDesignMah != null && rateDesignMah > 0
+                ) {
+                    abs(rateCurrentMa).toFloat() / rateDesignMah / 36f
+                } else 0f
+                val elapsedSec = (nowMs - snapshotAtMs).coerceAtLeast(0) / 1000f
+                val preciseNow = (preciseBase + ratePerSec * elapsedSec)
+                    .coerceIn(0f, 100f)
+                    .let { if (snapshot.precisePercent == null)
+                        it.coerceAtMost(level + 0.99f) else it }
                 val animated by animateFloatAsState(
-                    targetValue = level.toFloat(),
-                    animationSpec = tween(if (reduced) 0 else 900),
+                    targetValue = preciseNow,
+                    animationSpec = tween(if (reduced) 0 else 250),
                     label = "lockLevel")
+                // Continuous phase for Wave/Orbit/Pulse styles.
+                val transition = rememberInfiniteTransition(label = "chargePhase")
+                val phaseAnim by transition.animateFloat(
+                    initialValue = 0f, targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        tween(3600, easing = LinearEasing), RepeatMode.Restart),
+                    label = "phase")
+                val phase = if (reduced) 0.25f else phaseAnim
                 val accent = when (prefs.speedoColor) {
                     "Pink" -> Color(0xFFFF4D7E); "Purple" -> Color(0xFFB388FF)
                     "Blue" -> Color(0xFF64B5F6); else -> Color(0xFF2ECC71)
@@ -162,17 +203,17 @@ class ChargingActivity : ComponentActivity() {
                             Spacer(Modifier.height(20.dp))
                         }
                         val primaryText = if (prefs.percentPrimary)
-                            "${animated.toInt()}%"
+                            "%.2f%%".format(animated)
                         else snapshot.wattage?.let { "%.1f W".format(it) }
                             ?: snapshot.currentMa?.let { "${abs(it)} mA" } ?: "${animated.toInt()}%"
                         val secondaryText = if (prefs.percentPrimary)
                             if (prefs.showWatts)
                                 snapshot.wattage?.let { "%.1f W".format(it) } ?: "Watts unknown"
                             else snapshot.currentMa?.let { "${abs(it)} mA" } ?: "Current unknown"
-                        else "${animated.toInt()}%"
+                        else "%.2f%%".format(animated)
                         when (prefs.speedoStyle) {
                             "Bar" -> {
-                                Text(primaryText, fontSize = 72.sp,
+                                Text(primaryText, fontSize = 56.sp,
                                     fontWeight = FontWeight.Bold, color = Color.White)
                                 Spacer(Modifier.height(12.dp))
                                 Canvas(Modifier.size(width = 280.dp, height = 20.dp)) {
@@ -200,7 +241,7 @@ class ChargingActivity : ComponentActivity() {
                                         }
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(primaryText, fontSize = 56.sp,
+                                        Text(primaryText, fontSize = 44.sp,
                                             fontWeight = FontWeight.Bold, color = Color.White)
                                         Text(secondaryText, color = accent, fontSize = 18.sp)
                                     }
@@ -215,7 +256,136 @@ class ChargingActivity : ComponentActivity() {
                                             style = Stroke(22f, cap = StrokeCap.Round))
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(primaryText, fontSize = 56.sp,
+                                        Text(primaryText, fontSize = 44.sp,
+                                            fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(secondaryText, color = accent, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                            "Wave" -> {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.size(260.dp)) {
+                                        val r = size.minDimension / 2 - 8f
+                                        val center = Offset(size.width / 2, size.height / 2)
+                                        drawCircle(Color(0xFF0E2A1A), r, center)
+                                        val fillTop = center.y + r - (2 * r * animated / 100f)
+                                        val wave = Path().apply {
+                                            moveTo(center.x - r, size.height)
+                                            var x = center.x - r
+                                            while (x <= center.x + r) {
+                                                val y = fillTop + 14f * sin(
+                                                    (x / 46f) + phase * 2f * Math.PI.toFloat())
+                                                lineTo(x, y)
+                                                x += 8f
+                                            }
+                                            lineTo(center.x + r, size.height)
+                                            close()
+                                        }
+                                        val circle = Path().apply {
+                                            addOval(androidx.compose.ui.geometry.Rect(
+                                                center.x - r, center.y - r,
+                                                center.x + r, center.y + r))
+                                        }
+                                        clipPath(circle) {
+                                            drawPath(wave, Brush.verticalGradient(
+                                                listOf(accent.copy(alpha = 0.75f), accent)))
+                                        }
+                                        drawCircle(accent, r, center,
+                                            style = Stroke(5f))
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(primaryText, fontSize = 44.sp,
+                                            fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(secondaryText, color = Color.White, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                            "Orbit" -> {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.size(260.dp)) {
+                                        val cx = size.width / 2; val cy = size.height / 2
+                                        val r = size.minDimension / 2 - 22f
+                                        drawCircle(Color(0xFF1E4630), r, Offset(cx, cy),
+                                            style = Stroke(10f))
+                                        drawArc(accent, -90f, animated * 3.6f, false,
+                                            topLeft = Offset(cx - r, cy - r),
+                                            size = Size(2 * r, 2 * r),
+                                            style = Stroke(10f, cap = StrokeCap.Round))
+                                        // Comet head + fading tail going around.
+                                        for (i in 0 until 14) {
+                                            val a = Math.toRadians(
+                                                -90.0 + (phase * 360f - i * 7f).toDouble())
+                                            drawCircle(
+                                                accent.copy(alpha = (1f - i / 14f) * 0.95f),
+                                                radius = 13f - i * 0.7f,
+                                                center = Offset(
+                                                    cx + (r * cos(a)).toFloat(),
+                                                    cy + (r * sin(a)).toFloat()))
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(primaryText, fontSize = 44.sp,
+                                            fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(secondaryText, color = accent, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                            "Pulse" -> {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.size(260.dp)) {
+                                        val center = Offset(size.width / 2, size.height / 2)
+                                        val maxR = size.minDimension / 2 - 6f
+                                        for (i in 0 until 3) {
+                                            val p = (phase + i / 3f) % 1f
+                                            drawCircle(
+                                                accent.copy(alpha = (1f - p) * 0.55f),
+                                                radius = maxR * (0.45f + 0.55f * p),
+                                                center = center, style = Stroke(7f))
+                                        }
+                                        val r = maxR * 0.72f
+                                        drawArc(Color(0xFF1E4630), -90f, 360f, false,
+                                            topLeft = Offset(center.x - r, center.y - r),
+                                            size = Size(2 * r, 2 * r),
+                                            style = Stroke(16f, cap = StrokeCap.Round))
+                                        drawArc(accent, -90f, animated * 3.6f, false,
+                                            topLeft = Offset(center.x - r, center.y - r),
+                                            size = Size(2 * r, 2 * r),
+                                            style = Stroke(16f, cap = StrokeCap.Round))
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(primaryText, fontSize = 42.sp,
+                                            fontWeight = FontWeight.Bold, color = Color.White)
+                                        Text(secondaryText, color = accent, fontSize = 18.sp)
+                                    }
+                                }
+                            }
+                            "Segments" -> {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Canvas(Modifier.size(260.dp)) {
+                                        val cx = size.width / 2; val cy = size.height / 2
+                                        val r = size.minDimension / 2 - 20f
+                                        val segments = 24
+                                        val filled = animated / 100f * segments
+                                        for (i in 0 until segments) {
+                                            val start = -90f + i * (360f / segments) + 2.5f
+                                            val sweep = 360f / segments - 5f
+                                            val on = i < filled
+                                            val glow = on && i >= filled - 1 &&
+                                                (phase * 2f % 1f) < 0.5f
+                                            drawArc(
+                                                when {
+                                                    glow -> Color.White
+                                                    on -> accent
+                                                    else -> Color(0xFF1E4630)
+                                                },
+                                                start, sweep, false,
+                                                topLeft = Offset(cx - r, cy - r),
+                                                size = Size(2 * r, 2 * r),
+                                                style = Stroke(20f, cap = StrokeCap.Round))
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(primaryText, fontSize = 44.sp,
                                             fontWeight = FontWeight.Bold, color = Color.White)
                                         Text(secondaryText, color = accent, fontSize = 18.sp)
                                     }
@@ -230,7 +400,7 @@ class ChargingActivity : ComponentActivity() {
                                             style = Stroke(18f, cap = StrokeCap.Round))
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(primaryText, fontSize = 60.sp,
+                                        Text(primaryText, fontSize = 46.sp,
                                             fontWeight = FontWeight.Bold, color = Color.White)
                                         Text(secondaryText, color = accent, fontSize = 18.sp)
                                     }
@@ -240,6 +410,12 @@ class ChargingActivity : ComponentActivity() {
                         Spacer(Modifier.height(14.dp))
                         Text("▲ ${snapshot.chargerLabel}",
                             style = MaterialTheme.typography.titleLarge, color = accent)
+                        Text(
+                            if (snapshot.precisePercent != null)
+                                "Precise % from remaining mAh ÷ design capacity, counting at measured charge rate"
+                            else
+                                "Decimal counting is an estimate inside the current percent (phone does not expose precise mAh/design)",
+                            color = Color(0xFF8AA892), fontSize = 12.sp)
                         val detailItems = listOfNotNull(
                             formatTemp(prefs, snapshot.temperatureC),
                             snapshot.voltageV?.let { "%.2f V".format(it) },

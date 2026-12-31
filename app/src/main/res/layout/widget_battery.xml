@@ -21,6 +21,10 @@
         <ProgressBar android:id="@+id/widget_bar" style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent" android:layout_height="10dp"
             android:layout_marginTop="8dp" android:max="100" android:progress="0" />
+        <ImageView android:id="@+id/widget_graph"
+            android:layout_width="match_parent" android:layout_height="56dp"
+            android:layout_marginTop="8dp" android:scaleType="fitXY"
+            android:visibility="gone" />
         <TextView android:id="@+id/widget_status"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginTop="6dp" android:text="Battery-Rock"

@@ -118,49 +118,12 @@ class MonitorService : Service() {
      * does not allow replacing that icon. Needs "display over other apps".
      */
     private fun updateOverlay(snapshot: BatterySnapshot) {
-        if (!prefs.statusOverlay || !Settings.canDrawOverlays(this)) {
-            removeOverlay(); return
-        }
-        val wm = getSystemService(WindowManager::class.java) ?: return
-        val density = resources.displayMetrics.density
-        val scale = prefs.statusSize / 100f
-        val wPx = (76 * density * scale).toInt().coerceAtLeast(40)
-        val hPx = (26 * density * scale).toInt().coerceAtLeast(16)
-        val bmp = StatusIcon.render(
-            prefs.statusStyle, prefs.statusColor, snapshot.levelPercent,
-            snapshot.isCharging, prefs.statusShowPercent,
-            prefs.statusChargingAnim, animFrame, wPx * 2, hPx * 2
-        )
-        runCatching {
-            val existing = overlayView
-            if (existing == null) {
-                val view = ImageView(this).apply {
-                    setImageBitmap(bmp)
-                    setBackgroundColor(android.graphics.Color.argb(160, 0, 0, 0))
-                    setPadding(6, 2, 6, 2)
-                }
-                val params = WindowManager.LayoutParams(
-                    wPx, hPx,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                    PixelFormat.TRANSLUCENT
-                ).apply {
-                    gravity = Gravity.TOP or Gravity.END
-                    x = (8 * density).toInt(); y = (2 * density).toInt()
-                }
-                wm.addView(view, params)
-                overlayView = view
-            } else {
-                existing.setImageBitmap(bmp)
-                val params = existing.layoutParams as WindowManager.LayoutParams
-                if (params.width != wPx || params.height != hPx) {
-                    params.width = wPx; params.height = hPx
-                    wm.updateViewLayout(existing, params)
-                }
-            }
-        }.onFailure { overlayView = null }
+        // Overlay route removed: on real phones it appeared as a grey
+        // rectangle beside the system icon instead of replacing it.
+        // Android does not let a non-root app replace the system
+        // status-bar battery icon, so Battery-Rock no longer draws
+        // over it. Any old overlay view is removed.
+        removeOverlay()
     }
 
     private fun removeOverlay() {
@@ -199,6 +162,7 @@ class MonitorService : Service() {
                 notifyAlert(ALERT_LOW_ID, "Battery low: $level%",
                     "Battery reached your ${prefs.lowAlertPercent}% alert. Please charge.")
                 ChargeSound.playAlert(this, full = false)
+                VoiceAlert.speakEvent(this, VoiceAlert.Event.LOW)
                 prefs.lastLowAlertLevel = level
             }
             if (level > prefs.lowAlertPercent + 2) prefs.lastLowAlertLevel = level
@@ -208,6 +172,7 @@ class MonitorService : Service() {
                 notifyAlert(ALERT_FULL_ID, "Battery full: $level%",
                     "Battery reached your ${prefs.fullAlertPercent}% alert. You can unplug.")
                 ChargeSound.playAlert(this, full = true)
+                VoiceAlert.speakEvent(this, VoiceAlert.Event.FULL)
                 prefs.lastFullAlertLevel = level
             }
             if (level < prefs.fullAlertPercent - 2 || !snapshot.isCharging) {

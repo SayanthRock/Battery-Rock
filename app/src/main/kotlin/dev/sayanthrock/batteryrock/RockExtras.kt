@@ -581,6 +581,118 @@ internal fun HistoryExtrasCard(prefs: Prefs, snapshot: BatterySnapshot) {
     }
 }
 
+
+/** Charging Profile: real measured watts by battery level band and
+ *  charging speed from recorded samples. Empty/Unknown until the
+ *  phone has recorded charging samples — nothing is invented. */
+@Composable
+internal fun ChargingProfileCard(prefs: Prefs, snapshot: BatterySnapshot) {
+    val samples = remember(snapshot.levelPercent, snapshot.isCharging) { prefs.samples() }
+    val charging = remember(samples) { samples.filter { it.charging } }
+    // Watts by 10% level band (average of real measured sample watts).
+    val bands = remember(charging) {
+        (0 until 10).map { band ->
+            val inBand = charging.filter {
+                it.levelPercent in (band * 10)..(band * 10 + 9) && it.wattage != null
+            }
+            val avgW = inBand.mapNotNull { it.wattage }.takeIf { it.isNotEmpty() }?.average()
+            val avgMa = inBand.mapNotNull { it.currentMa }
+                .takeIf { it.isNotEmpty() }?.map { kotlin.math.abs(it) }?.average()
+            Triple(band, avgW, avgMa) to inBand.size
+        }
+    }
+    // Sessions: consecutive charging runs.
+    val sessions = remember(samples) {
+        val result = mutableListOf<List<BatterySample>>()
+        var current = mutableListOf<BatterySample>()
+        samples.forEach { sample ->
+            if (sample.charging) current.add(sample)
+            else if (current.isNotEmpty()) { result.add(current); current = mutableListOf() }
+        }
+        if (current.isNotEmpty()) result.add(current)
+        result
+    }
+    val speedStats = remember(sessions) {
+        val rates = sessions.mapNotNull { session ->
+            if (session.size < 2) return@mapNotNull null
+            val gained = session.last().levelPercent - session.first().levelPercent
+            val hours = (session.last().timeMs - session.first().timeMs) / 3_600_000f
+            if (gained > 0 && hours > 0.02f) gained / hours else null
+        }
+        rates.takeIf { it.isNotEmpty() }?.average()
+    }
+    val avgWatts = remember(charging) {
+        charging.mapNotNull { it.wattage }.takeIf { it.isNotEmpty() }?.average()
+    }
+    val avgMa = remember(charging) {
+        charging.mapNotNull { it.currentMa }.takeIf { it.isNotEmpty() }
+            ?.map { kotlin.math.abs(it) }?.average()
+    }
+    val maxWatts = remember(charging) { charging.mapNotNull { it.wattage }.maxOrNull() }
+    XCard {
+        Text("Charging Profile", style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold)
+        Text(
+            "Charging power by level and speed, from real samples recorded " +
+                "on this phone while charging. Fast chargers taper near full, " +
+                "so watts usually fall in the higher bands.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (charging.isEmpty()) {
+            Text(
+                "No charging samples yet. Turn on monitoring, plug in your " +
+                    "charger, and use the phone normally — this profile fills " +
+                    "in from real measurements. Until then: Unknown.",
+                style = MaterialTheme.typography.bodyMedium)
+        } else {
+            Text(
+                "Speed: ${speedStats?.let { "%.1f %%/hour".format(it) } ?: "Unknown yet"}" +
+                    " · Time per 10%: ${speedStats?.let { "%.0f min".format(600f / it) } ?: "Unknown"}" +
+                    "\nAverage power: ${avgWatts?.let { "%.1f W".format(it) } ?: "Unknown"}" +
+                    " · Peak measured: ${maxWatts?.let { "%.1f W".format(it) } ?: "Unknown"}" +
+                    " · Average current: ${avgMa?.let { "%.0f mA".format(it) } ?: "Unknown"}" +
+                    "\nSessions recorded: ${sessions.size} · Charging samples: ${charging.size}" +
+                    "\nNow: ${snapshot.chargerLabel}",
+                style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Text("Charging power by level",
+                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            val maxBandW = bands.mapNotNull { it.first.second }.maxOrNull()?.coerceAtLeast(1.0) ?: 1.0
+            bands.forEach { (bandData, count) ->
+                val (band, avgW, bandMa) = bandData
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${band * 10}–${band * 10 + 9}%",
+                        Modifier.size(width = 64.dp, height = 20.dp),
+                        style = MaterialTheme.typography.bodySmall)
+                    Box(Modifier.weight(1f).height(14.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(MaterialTheme.colorScheme.surface)) {
+                        if (avgW != null) {
+                            Box(Modifier.fillMaxWidth(
+                                (avgW / maxBandW).toFloat().coerceIn(0.03f, 1f))
+                                .height(14.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(MaterialTheme.colorScheme.primary))
+                        }
+                    }
+                    Text(
+                        if (avgW != null)
+                            " %.1f W".format(avgW) +
+                                (bandMa?.let { " · %.0f mA".format(it) } ?: "") +
+                                " ($count)"
+                        else " Unknown",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(
+                "Bands with no recorded charging samples stay Unknown. " +
+                    "Watts are measured voltage × current at sample time.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
 /* ---------------- Settings extras ---------------- */
 
 @Composable
@@ -777,7 +889,8 @@ internal fun DesignExtrasCard(prefs: Prefs) {
             if (it != "Off") prefs.lockScreenAnimEnabled = true }
         XChoice("Clock style", listOf("Off", "Digital", "Bold"), clock) {
             clock = it; prefs.clockStyle = it }
-        XChoice("Speedometer style", listOf("Ring", "Arc", "Dots", "Bar"), speedo) {
+        XChoice("Charging animation style",
+            listOf("Ring", "Arc", "Dots", "Bar", "Wave", "Orbit", "Pulse", "Segments"), speedo) {
             speedo = it; prefs.speedoStyle = it; prefs.lockStyle = "Ring" }
         XChoice("Speedometer colour", listOf("Green", "Pink", "Purple", "Blue"), color) {
             color = it; prefs.speedoColor = it }
@@ -835,6 +948,69 @@ internal fun DesignExtrasCard(prefs: Prefs) {
         Text("Honest limit: Android does not let any app replace the real lock screen or true always-on display. Battery-Rock shows this screen over the lock screen while charging.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+
+/** Raw charger diagnostics the user can screenshot: exactly what the
+ *  phone reports, so fast-charge/watts problems can be seen honestly. */
+@Composable
+internal fun ChargerDiagnosticsCard(prefs: Prefs) {
+    val context = LocalContext.current
+    var refresh by remember { mutableIntStateOf(0) }
+    var copied by remember { mutableStateOf(false) }
+    val snapshot = remember(refresh) { BatterySnapshot.read(context) }
+    XCard {
+        Text("Charger diagnostics",
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Plug in your original charger, tap Refresh, and screenshot this card. " +
+                "It shows the raw values your phone reports — watts are measured " +
+                "from real voltage × current, and an official SUPERVOOC/VOOC label " +
+                "is shown only when the phone itself reports it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Charger: ${snapshot.chargerLabel}\n" +
+                "Watts measured: ${snapshot.wattage?.let { "%.2f W".format(it) } ?: "Unknown"}" +
+                " · Voltage: ${snapshot.voltageV?.let { "%.3f V".format(it) } ?: "Unknown"}" +
+                " · Current: ${snapshot.currentMa?.let { "$it mA" } ?: "Unknown"}" +
+                " · Avg current: ${snapshot.currentAverageMa?.let { "$it mA" } ?: "Unknown"}\n" +
+                "Precise level: ${snapshot.precisePercent?.let { "%.2f%%".format(it) } ?: "Unknown"}" +
+                " · Remaining: ${snapshot.chargeCounterMah?.let { "$it mAh" } ?: "Unknown"}" +
+                " · Design: ${snapshot.designCapacityMah?.let { "$it mAh" } ?: "Unknown"}" +
+                " · Dual Cell mode: ${if (prefs.dualCellMode) "ON" else "OFF"}",
+            style = MaterialTheme.typography.bodyMedium)
+        Text(snapshot.rawDiagnostics ?: "No raw data",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { refresh++; copied = false },
+                modifier = Modifier.weight(1f)) { Text("Refresh") }
+            OutlinedButton(onClick = {
+                runCatching {
+                    val clipboard = context.getSystemService(
+                        android.content.ClipboardManager::class.java)
+                    clipboard?.setPrimaryClip(android.content.ClipData.newPlainText(
+                        "Battery-Rock charger diagnostics",
+                        "Charger: ${snapshot.chargerLabel}\n" +
+                            "Watts: ${snapshot.wattage}\n" +
+                            (snapshot.rawDiagnostics ?: "")))
+                    copied = true
+                }
+            }, modifier = Modifier.weight(1f)) { Text(if (copied) "Copied ✓" else "Copy") }
+        }
+        if (snapshot.isCharging && snapshot.wattage != null &&
+            snapshot.wattage!! in 5f..20f && !prefs.dualCellMode
+        ) {
+            Text(
+                "Watts look lower than a fast charger. Some realme/OPPO/OnePlus " +
+                    "dual-cell phones report half voltage — try Dual Cell Battery " +
+                    "Mode in General settings and compare. Near full battery, " +
+                    "charging power naturally drops.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

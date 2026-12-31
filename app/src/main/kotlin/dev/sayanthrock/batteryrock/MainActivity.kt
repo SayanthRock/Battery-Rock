@@ -35,6 +35,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -88,6 +89,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
@@ -135,6 +137,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -2296,6 +2299,7 @@ private fun HistoryScreen(prefs: Prefs, snapshot: BatterySnapshot) {
             }
         }
         item { HistoryExtrasCard(prefs, snapshot) }
+        item { ChargingProfileCard(prefs, snapshot) }
         item { HealthGraphCard(samples, snapshot) }
         item { ChargingSessionsCard(samples) }
         if (samples.size >= 2) {
@@ -2900,6 +2904,128 @@ private fun UsageChart(samples: List<BatterySample>, hourly: Boolean) {
 }
 
 
+/** Smooth in-app preview of the widget animation style. The placed
+ *  widget moves in frames (Android limit); this preview is continuous. */
+@Composable
+private fun WidgetAnimPreview(style: String) {
+    val transition = rememberInfiniteTransition(label = "widgetAnimPreview")
+    val phase by transition.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            tween(2800, easing = androidx.compose.animation.core.LinearEasing),
+            RepeatMode.Restart),
+        label = "widgetPhase")
+    val accent = MaterialTheme.colorScheme.primary
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(120.dp)) {
+            val cx = size.width / 2; val cy = size.height / 2
+            val r = size.minDimension / 2 - 14f
+            val level = 72f
+            when (style) {
+                "Pulse" -> {
+                    for (i in 0 until 2) {
+                        val p = (phase + i / 2f) % 1f
+                        drawCircle(accent.copy(alpha = (1f - p) * 0.6f),
+                            radius = r * (0.72f + 0.34f * p),
+                            center = Offset(cx, cy),
+                            style = Stroke(4f))
+                    }
+                    drawArc(track, -90f, 360f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                    drawArc(accent, -90f, level * 3.6f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                }
+                "Wave" -> {
+                    drawCircle(track, r + 4f, Offset(cx, cy))
+                    val fillTop = cy + r - 2f * r * level / 100f
+                    val wave = Path().apply {
+                        moveTo(cx - r - 4f, size.height)
+                        var x = cx - r - 4f
+                        while (x <= cx + r + 4f) {
+                            lineTo(x, fillTop + 7f * kotlin.math.sin(
+                                x / 22f + phase * 2f * Math.PI.toFloat()))
+                            x += 5f
+                        }
+                        lineTo(cx + r + 4f, size.height); close()
+                    }
+                    val circle = Path().apply {
+                        addOval(androidx.compose.ui.geometry.Rect(
+                            cx - r - 4f, cy - r - 4f, cx + r + 4f, cy + r + 4f))
+                    }
+                    clipPath(circle) { drawPath(wave, accent.copy(alpha = 0.85f)) }
+                    drawCircle(accent, r + 4f, Offset(cx, cy), style = Stroke(3f))
+                }
+                "Orbit" -> {
+                    drawArc(track, -90f, 360f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                    drawArc(accent, -90f, level * 3.6f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                    for (i in 0 until 12) {
+                        val a = Math.toRadians(-90.0 + phase * 360f - i * 8f)
+                        drawCircle(accent.copy(alpha = 1f - i / 12f),
+                            radius = 8f - i * 0.5f,
+                            center = Offset(
+                                cx + (r * kotlin.math.cos(a)).toFloat(),
+                                cy + (r * kotlin.math.sin(a)).toFloat()))
+                    }
+                }
+                else -> { // Glow
+                    val glow = 0.35f + 0.3f * kotlin.math.sin(
+                        phase * 2f * Math.PI.toFloat())
+                    for (i in 3 downTo 1) {
+                        drawArc(accent.copy(alpha = glow / (i + 1)), -90f, level * 3.6f, false,
+                            topLeft = Offset(cx - r, cy - r),
+                            size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                            style = Stroke(10f + i * 8f, cap = StrokeCap.Round))
+                    }
+                    drawArc(track, -90f, 360f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                    drawArc(accent, -90f, level * 3.6f, false,
+                        topLeft = Offset(cx - r, cy - r),
+                        size = androidx.compose.ui.geometry.Size(2 * r, 2 * r),
+                        style = Stroke(10f, cap = StrokeCap.Round))
+                }
+            }
+        }
+    }
+}
+
+/** Built-in preset chips: tap to hear the sound and set it. Selecting a
+ *  preset replaces any custom audio for that event. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SoundPresetRow(
+    charging: Boolean,
+    selectedId: String,
+    customActive: Boolean,
+    onSelect: (ChargeSound.SoundPreset) -> Unit
+) {
+    Row(
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        ChargeSound.presets.forEach { preset ->
+            FilterChip(
+                selected = !customActive && preset.id == selectedId,
+                onClick = { onSelect(preset) },
+                label = { Text(preset.name(charging)) }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ChargerSoundCard(prefs: Prefs) {
     val context = LocalContext.current
@@ -2908,6 +3034,8 @@ private fun ChargerSoundCard(prefs: Prefs) {
     var volume by remember { mutableIntStateOf(prefs.soundVolume) }
     var chargeName by remember { mutableStateOf(prefs.chargeSoundName) }
     var unplugName by remember { mutableStateOf(prefs.unplugSoundName) }
+    var chargePreset by remember { mutableStateOf(prefs.chargeSoundPreset) }
+    var unplugPreset by remember { mutableStateOf(prefs.unplugSoundPreset) }
     fun pickName(uri: android.net.Uri): String {
         var name = "My audio"
         runCatching {
@@ -2932,32 +3060,93 @@ private fun ChargerSoundCard(prefs: Prefs) {
     }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Plays on real charger connect / disconnect, even when the app is closed.",
+            Text("Plays on real charger connect / disconnect, even when the app is closed. " +
+                "Tap a built-in sound to hear it and set it — charging and unplug are separate.",
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            SwitchRow("Charging sound", chargeName ?: "Default rising tone", chargeOn) {
+            SwitchRow(
+                "Charging sound",
+                chargeName ?: "${ChargeSound.preset(chargePreset).name(true)} (built-in)",
+                chargeOn
+            ) {
                 chargeOn = it; prefs.chargeSoundEnabled = it
+            }
+            SoundPresetRow(charging = true, selectedId = chargePreset, customActive = chargeName != null) { preset ->
+                chargePreset = preset.id; prefs.chargeSoundPreset = preset.id
+                prefs.chargeSoundUri = null; prefs.chargeSoundName = null; chargeName = null
+                ChargeSound.playPreset(context, charging = true, presetId = preset.id)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ChargeSound.play(context, charging = true) }, modifier = Modifier.weight(1f)) { Text("Preview") }
                 OutlinedButton(onClick = { chargePicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f)) { Text("My audio") }
-                if (chargeName != null) OutlinedButton(onClick = {
+                if (chargeName != null || chargePreset != "aurora") OutlinedButton(onClick = {
                     prefs.chargeSoundUri = null; prefs.chargeSoundName = null; chargeName = null
+                    chargePreset = "aurora"; prefs.chargeSoundPreset = "aurora"
                 }, modifier = Modifier.weight(1f)) { Text("Default") }
             }
-            SwitchRow("Unplug sound", unplugName ?: "Default falling tone", unplugOn) {
+            SwitchRow(
+                "Unplug sound",
+                unplugName ?: "${ChargeSound.preset(unplugPreset).name(false)} (built-in)",
+                unplugOn
+            ) {
                 unplugOn = it; prefs.unplugSoundEnabled = it
+            }
+            SoundPresetRow(charging = false, selectedId = unplugPreset, customActive = unplugName != null) { preset ->
+                unplugPreset = preset.id; prefs.unplugSoundPreset = preset.id
+                prefs.unplugSoundUri = null; prefs.unplugSoundName = null; unplugName = null
+                ChargeSound.playPreset(context, charging = false, presetId = preset.id)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { ChargeSound.play(context, charging = false) }, modifier = Modifier.weight(1f)) { Text("Preview") }
                 OutlinedButton(onClick = { unplugPicker.launch(arrayOf("audio/*")) }, modifier = Modifier.weight(1f)) { Text("My audio") }
-                if (unplugName != null) OutlinedButton(onClick = {
+                if (unplugName != null || unplugPreset != "aurora") OutlinedButton(onClick = {
                     prefs.unplugSoundUri = null; prefs.unplugSoundName = null; unplugName = null
+                    unplugPreset = "aurora"; prefs.unplugSoundPreset = "aurora"
                 }, modifier = Modifier.weight(1f)) { Text("Default") }
             }
             Text("Volume $volume%", style = MaterialTheme.typography.bodyLarge)
             Slider(value = volume.toFloat(), onValueChange = { volume = it.roundToInt() },
-                onValueChangeFinished = { prefs.soundVolume = volume },
+                onValueChangeFinished = {
+                    prefs.soundVolume = volume
+                    if (volume > 0) ChargeSound.play(context, charging = true)
+                },
                 valueRange = 0f..100f, steps = 19)
+            var voiceOn by remember { mutableStateOf(prefs.voiceAlertEnabled) }
+            var voiceLang by remember { mutableStateOf(prefs.voiceAlertLanguage) }
+            SwitchRow(
+                "Voice alert",
+                "Phone speaks on charger connect/unplug and at low/full alerts.",
+                voiceOn
+            ) {
+                voiceOn = it; prefs.voiceAlertEnabled = it
+                if (it) VoiceAlert.speakEvent(context, VoiceAlert.Event.TEST)
+            }
+            if (voiceOn) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    VoiceAlert.languages.forEach { language ->
+                        FilterChip(
+                            selected = voiceLang == language,
+                            onClick = {
+                                voiceLang = language; prefs.voiceAlertLanguage = language
+                                VoiceAlert.speakEvent(context, VoiceAlert.Event.TEST)
+                            },
+                            label = { Text(language) }
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = { VoiceAlert.speakEvent(context, VoiceAlert.Event.TEST) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Test voice") }
+                Text(
+                    "Uses your phone's text-to-speech voice. If that language voice is not " +
+                        "installed on the phone, the default voice speaks instead.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -3171,6 +3360,10 @@ private fun SettingsScreen(
     var widgetCapacity by remember { mutableStateOf(prefs.widgetShowCapacity) }
     var widgetEta by remember { mutableStateOf(prefs.widgetShowEta) }
     var widgetFast by remember { mutableStateOf(prefs.widgetShowFast) }
+    var widgetGraph by remember { mutableStateOf(prefs.widgetShowGraph) }
+    var widgetAnim by remember { mutableStateOf(prefs.widgetAnimStyle) }
+    var widgetAnimSpeed by remember { mutableStateOf(prefs.widgetAnimSpeed) }
+    var widgetAnimChargingOnly by remember { mutableStateOf(prefs.widgetAnimChargingOnly) }
     var widgetGradient by remember { mutableStateOf(prefs.widgetGradient) }
     var widgetBgImage by remember { mutableStateOf(prefs.widgetBgImage) }
     var widgetBgRefresh by remember { mutableIntStateOf(0) }
@@ -3444,6 +3637,7 @@ private fun SettingsScreen(
         item { AlertsExtrasCard(prefs) }
         item { SectionTitle("Charging screen design") }
         item { DesignExtrasCard(prefs) }
+        item { ChargerDiagnosticsCard(prefs) }
         item { SectionTitle("Monitoring and alerts") }
         item { NotificationStatusCard() }
         item {
@@ -3588,7 +3782,6 @@ private fun SettingsScreen(
             var stPercent by remember { mutableStateOf(prefs.statusShowPercent) }
             var stAnim by remember { mutableStateOf(prefs.statusChargingAnim) }
             var stNotif by remember { mutableStateOf(prefs.statusNotifIcon) }
-            var stOverlay by remember { mutableStateOf(prefs.statusOverlay) }
             val snap = remember { BatterySnapshot.read(context) }
             fun stChanged() { MonitorService.sync(context) }
             Card(colors = CardDefaults.cardColors(
@@ -3596,12 +3789,13 @@ private fun SettingsScreen(
                 Column(Modifier.padding(16.dp)) {
                     Text(
                         "Honest limit: without root, Android does not let any app " +
-                        "replace the phone's own status-bar battery icon. " +
-                        "Battery-Rock gives you two real routes: (1) your custom " +
-                        "icon in the status bar as a notification icon, beside the " +
-                        "system icon; (2) an overlay pill drawn over the top-right " +
-                        "status bar. A SystemUI/LSPosed hook is not included " +
-                        "because it can break calls and notifications on some ROMs.",
+                        "replace or remove the phone's own status-bar battery icon. " +
+                        "The overlay pill was removed because on real phones it " +
+                        "looked like a grey box beside the system icon instead of " +
+                        "replacing it. The notification icon below is OFF by default " +
+                        "and is a separate icon beside the system one. A SystemUI/LSPosed hook " +
+                        "is not included because it can break calls and notifications " +
+                        "on some ROMs.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(Modifier.height(12.dp))
@@ -3662,31 +3856,39 @@ private fun SettingsScreen(
                         stPercent) { stPercent = it; prefs.statusShowPercent = it; stChanged() }
                     SwitchRow("Charging animation", "Bolt/fill animates while charging.",
                         stAnim) { stAnim = it; prefs.statusChargingAnim = it; stChanged() }
-                    SwitchRow("Show in status bar (notification icon)",
-                        "Your custom icon appears in the status bar. Needs notifications allowed.",
+                    SwitchRow("Separate icon in status bar (notification icon)",
+                        "OFF by default. This is a separate icon beside the system battery icon — it cannot replace it. Needs notifications allowed.",
                         stNotif) {
                         stNotif = it; prefs.statusNotifIcon = it
                         if (it) permissionLauncher() else stChanged()
                     }
-                    SwitchRow("Overlay pill over status bar",
-                        "Draws your icon over the top-right corner. Needs \"display over other apps\".",
-                        stOverlay) {
-                        stOverlay = it; prefs.statusOverlay = it; stChanged()
-                    }
-                    if (stOverlay && !Settings.canDrawOverlays(context)) {
-                        Spacer(Modifier.height(8.dp))
-                        Button(onClick = {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Tip: many realme/OPPO/OnePlus phones can hide the system " +
+                            "battery percentage or icon in Settings → Notifications & " +
+                            "status bar (or Battery). That is the only clean way to " +
+                            "hide the system one without root.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedButton(onClick = {
+                        val candidates = listOf(
+                            Intent().setClassName("com.android.settings",
+                                "com.android.settings.Settings\$StatusBarSettingsActivity"),
+                            Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+                            Intent(Settings.ACTION_SETTINGS)
+                        )
+                        val opened = candidates.any { candidate ->
                             runCatching {
-                                context.startActivity(Intent(
-                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                                    Uri.parse("package:" + context.packageName)))
-                            }
-                        }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Allow display over other apps")
+                                candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                context.startActivity(candidate); true
+                            }.getOrDefault(false)
                         }
-                        Text("After allowing, come back here; the pill appears at the top-right.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (!opened) runCatching {
+                            context.startActivity(Intent(Settings.ACTION_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Open system status bar / battery settings")
                     }
                 }
             }
@@ -3881,6 +4083,61 @@ private fun SettingsScreen(
                     SwitchRow("Show fast charging", "Real watts and fast/super-fast type while charging.", widgetFast) {
                         widgetFast = it; prefs.widgetShowFast = it
                         widgetChanged() }
+                    SwitchRow("Live graph in widget",
+                        "Last 24 hours battery level from real samples. Green = charging, amber = using. Needs monitoring samples; make the widget tall enough.",
+                        widgetGraph) {
+                        widgetGraph = it; prefs.widgetShowGraph = it
+                        widgetChanged() }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Widget animation", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Beautiful moving ring on the placed widget. Android widgets cannot " +
+                            "animate smoothly like an app, so it moves in gentle frames and " +
+                            "pauses when the screen is off or reduced motion is on.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        listOf("None", "Pulse", "Wave", "Orbit", "Glow").forEach { style ->
+                            FilterChip(
+                                selected = widgetAnim == style,
+                                onClick = {
+                                    widgetAnim = style; prefs.widgetAnimStyle = style
+                                    widgetChanged()
+                                },
+                                label = { Text(style) }
+                            )
+                        }
+                    }
+                    if (widgetAnim != "None") {
+                        Spacer(Modifier.height(8.dp))
+                        WidgetAnimPreview(widgetAnim)
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf("Slow", "Normal", "Fast").forEach { speed ->
+                                FilterChip(
+                                    selected = widgetAnimSpeed == speed,
+                                    onClick = {
+                                        widgetAnimSpeed = speed; prefs.widgetAnimSpeed = speed
+                                        widgetChanged()
+                                    },
+                                    label = { Text("$speed speed") }
+                                )
+                            }
+                        }
+                        SwitchRow("Animate only while charging",
+                            "Saves battery: animation rests when unplugged.",
+                            widgetAnimChargingOnly) {
+                            widgetAnimChargingOnly = it; prefs.widgetAnimChargingOnly = it
+                            widgetChanged() }
+                    }
                     SwitchRow("Gradient background", "Two-tone background instead of flat colour.", widgetGradient) {
                         widgetGradient = it; prefs.widgetGradient = it
                         widgetChanged() }

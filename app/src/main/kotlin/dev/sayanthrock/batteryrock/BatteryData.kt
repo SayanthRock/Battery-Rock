@@ -32,7 +32,16 @@ data class BatterySnapshot(
     val levelRaw: Int? = null,
     val scaleRaw: Int? = null,
     /** Vendor fast-charge evidence from battery intent extras, if any. */
-    val vendorFastCharge: String? = null
+    val vendorFastCharge: String? = null,
+    /** Precise level with decimals: remaining mAh / design capacity.
+     *  Null when the phone does not expose both — never invented. */
+    val precisePercent: Float? = null,
+    val designCapacityMah: Int? = null,
+    /** Exact current in microamps after unit normalisation. */
+    val currentUaExact: Int? = null,
+    val currentAverageUaExact: Int? = null,
+    /** Raw charger values for diagnostics/screenshots. */
+    val rawDiagnostics: String? = null
 ) {
     val isCharging: Boolean
         get() = status == BatteryManager.BATTERY_STATUS_CHARGING ||
@@ -43,27 +52,34 @@ data class BatterySnapshot(
                 status != BatteryManager.BATTERY_STATUS_DISCHARGING)
 
     /**
-     * Charger label from real evidence only. "Official" is shown only
-     * when the phone itself reports VOOC/SUPERVOOC (vendor extras) or
-     * measured power is in the official fast-charge range on AC;
-     * otherwise the type is honestly Unknown.
+     * Charger label from real evidence only — what is actually working
+     * right now. A vendor protocol name (SUPERVOOC/VOOC/Warp/Dash) is
+     * shown only when the phone itself reports it in battery extras.
+     * Otherwise the measured speed is shown; never "unofficial".
      */
     val chargerLabel: String
         get() {
             if (plugged == 0) return "On battery"
-            vendorFastCharge?.let { return it }
             val w = wattage
-            return when {
-                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 25f ->
-                    "SUPERVOOC-range fast charging (${"%.0f".format(w)} W measured)"
-                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 18f ->
-                    "VOOC-range fast charging (${"%.0f".format(w)} W measured)"
-                plugged == BatteryManager.BATTERY_PLUGGED_AC && w != null && w >= 10f ->
-                    "Fast charging (${"%.0f".format(w)} W measured)"
-                plugged == BatteryManager.BATTERY_PLUGGED_AC ->
-                    "AC charger (official type unknown)"
-                else -> powerSourceLabel
+            val measured = listOfNotNull(
+                w?.let { "%.1f W".format(it) },
+                voltageV?.let { "%.2f V".format(it) },
+                currentMa?.let { "${abs(it)} mA" }
+            ).joinToString(" · ")
+            vendorFastCharge?.let {
+                return if (measured.isNotEmpty()) "$it · $measured" else it
             }
+            val speed = when {
+                w == null -> "Charging"
+                w >= 25f -> "Ultra-fast charging (measured)"
+                w >= 18f -> "Very fast charging (measured)"
+                w >= 10f -> "Fast charging (measured)"
+                w >= 5f -> "Normal charging (measured)"
+                w > 0f -> "Slow charging (measured)"
+                else -> "Charging"
+            }
+            return if (measured.isNotEmpty()) "$speed · $measured"
+            else "$speed · $powerSourceLabel"
         }
 
     val statusLabel: String
@@ -100,9 +116,12 @@ data class BatterySnapshot(
     val wattage: Float?
         get() {
             val v = voltageV ?: return null
-            val ma = currentMa?.takeIf { it != 0 } ?: currentAverageMa ?: return null
-            if (ma == 0) return null
-            return v * abs(ma) / 1000f
+            val ua = currentUaExact?.takeIf { it != 0 }
+                ?: currentAverageUaExact?.takeIf { it != 0 }
+                ?: currentMa?.takeIf { it != 0 }?.times(1000)
+                ?: currentAverageMa?.takeIf { it != 0 }?.times(1000)
+                ?: return null
+            return v * abs(ua) / 1_000_000f
         }
 
     companion object {
@@ -172,20 +191,37 @@ data class BatterySnapshot(
                         "$it=${intent.extras?.get(it)}"
                     }.lowercase()
                     when {
-                        "supervooc" in text -> "SUPERVOOC official fast charging"
-                        "vooc" in text -> "VOOC official fast charging"
-                        "warp" in text -> "Warp official fast charging"
-                        "dash" in text -> "Dash official fast charging"
-                        else -> "Official fast charging (phone reported)"
+                        "supervooc" in text -> "SUPERVOOC fast charging (phone reported)"
+                        "vooc" in text -> "VOOC fast charging (phone reported)"
+                        "warp" in text -> "Warp fast charging (phone reported)"
+                        "dash" in text -> "Dash fast charging (phone reported)"
+                        else -> "Fast charging (phone reported)"
                     }
                 }
             }
 
-            val currentUa = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+            // CURRENT_NOW is microamps by spec, but some realme/Samsung
+            // builds report milliamps. Normalise by magnitude: real
+            // charging current is 50..20000 mA or 50000..20000000 uA.
+            fun normaliseCurrentUa(raw: Int): Int? = when {
+                raw == Int.MIN_VALUE || raw == 0 -> null
+                abs(raw) in 50..20_000 -> raw * 1000   // reported in mA
+                abs(raw) >= 20_000 -> raw              // reported in uA
+                else -> raw * 1000                     // tiny mA reading
+            }
+            val currentUaRaw = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
                 ?: Int.MIN_VALUE
-            val chargeCounterUah =
+            val currentUa = normaliseCurrentUa(currentUaRaw)
+            // CHARGE_COUNTER is microamp-hours by spec; some phones
+            // report milliamp-hours. Normalise by magnitude.
+            val chargeCounterRaw =
                 manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
                     ?: Int.MIN_VALUE
+            val chargeCounterMahValue: Int? = when {
+                chargeCounterRaw == Int.MIN_VALUE || chargeCounterRaw <= 0 -> null
+                chargeCounterRaw > 100_000 -> chargeCounterRaw / 1000  // uAh
+                else -> chargeCounterRaw                               // already mAh
+            }
 
             val cycleCount = if (Build.VERSION.SDK_INT >= 34) {
                 intent?.getIntExtra(BatteryManager.EXTRA_CYCLE_COUNT, -1)
@@ -202,8 +238,37 @@ data class BatterySnapshot(
 
             val capacity = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 ?: Int.MIN_VALUE
-            val currentAvgUa = manager?.getIntProperty(
+            val currentAvgRaw = manager?.getIntProperty(
                 BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) ?: Int.MIN_VALUE
+            val currentAvgUa = normaliseCurrentUa(currentAvgRaw)
+            val designMah = DeviceChecks.designCapacityMah(context)
+            val precise = if (chargeCounterMahValue != null && designMah != null && designMah > 0) {
+                (chargeCounterMahValue * 100f / designMah).coerceIn(0f, 100f)
+                    .takeIf { levelPercent == null || abs(it - levelPercent) <= 4f }
+            } else null
+            val diagnostics = buildString {
+                append("plugged=").append(intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0))
+                append(" status=").append(intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1))
+                append("\nlevel=").append(level).append("/").append(scale)
+                append(" capacityProp=").append(capacity)
+                append("\nvoltageRaw=").append(voltageRaw)
+                append(" voltageV=").append(correctedVoltageV)
+                append(" dualCell=").append(dualCell)
+                append("\ncurrentNowRaw=").append(currentUaRaw)
+                append(" currentAvgRaw=").append(currentAvgRaw)
+                append("\nchargeCounterRaw=").append(chargeCounterRaw)
+                append(" designMah=").append(designMah)
+                append("\nvendorFastCharge=").append(vendorFastCharge)
+                val extraKeys = intent?.extras?.keySet()?.sorted().orEmpty()
+                append("\nextraKeys=").append(extraKeys.joinToString(","))
+                extraKeys.filter { k ->
+                    val lk = k.lowercase()
+                    listOf("vooc", "charge", "chg", "current", "voltage", "power", "watt")
+                        .any { lk.contains(it) }
+                }.forEach { k ->
+                    append("\n").append(k).append("=").append(intent?.extras?.get(k))
+                }
+            }
             val energyNwh = manager?.getLongProperty(
                 BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER) ?: Long.MIN_VALUE
             return BatterySnapshot(
@@ -217,25 +282,26 @@ data class BatterySnapshot(
                 plugged = intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0,
                 temperatureC = if (tempTenths == Int.MIN_VALUE) null else tempTenths / 10f,
                 voltageV = correctedVoltageV,
-                currentMa = if (currentUa == Int.MIN_VALUE) null else currentUa / 1000,
-                chargeCounterMah = if (chargeCounterUah == Int.MIN_VALUE || chargeCounterUah <= 0) {
-                    null
-                } else {
-                    chargeCounterUah / 1000
-                },
+                currentMa = currentUa?.let { kotlin.math.round(it / 1000f).toInt() },
+                chargeCounterMah = chargeCounterMahValue,
                 cycleCount = cycleCount,
                 chargeTimeRemainingMs = chargeTimeRemaining,
                 technology = intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY),
                 present = intent?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false) ?: false,
                 capacityPercent = capacity.takeIf { it in 0..100 },
-                currentAverageMa = if (currentAvgUa == Int.MIN_VALUE) null else currentAvgUa / 1000,
+                currentAverageMa = currentAvgUa?.let { kotlin.math.round(it / 1000f).toInt() },
                 energyCounterWh = if (energyNwh == Long.MIN_VALUE || energyNwh <= 0) null
                     else energyNwh / 1_000_000_000f,
                 batteryLow = if (intent?.hasExtra(BatteryManager.EXTRA_BATTERY_LOW) == true)
                     intent.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) else null,
                 levelRaw = level.takeIf { it >= 0 },
                 scaleRaw = scale.takeIf { it > 0 },
-                vendorFastCharge = vendorFastCharge
+                vendorFastCharge = vendorFastCharge,
+                precisePercent = precise,
+                designCapacityMah = designMah,
+                currentUaExact = currentUa,
+                currentAverageUaExact = currentAvgUa,
+                rawDiagnostics = diagnostics
             )
         }
     }

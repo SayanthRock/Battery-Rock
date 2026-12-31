@@ -322,7 +322,17 @@ object DeviceChecks {
 
     /** Design capacity only if the phone actually exposes it: power profile
      *  reflection or readable power_supply sysfs. Null = Unknown, never guessed. */
+    @Volatile private var cachedDesignMah: Int? = null
+    @Volatile private var designCacheDone = false
+
     fun designCapacityMah(context: Context): Int? {
+        if (designCacheDone) return cachedDesignMah
+        val result = designCapacityMahUncached(context)
+        cachedDesignMah = result; designCacheDone = true
+        return result
+    }
+
+    private fun designCapacityMahUncached(context: Context): Int? {
         // sysfs charge_full_design / energy_full_design (micro units)
         for (path in listOf(
             "/sys/class/power_supply/battery/charge_full_design",

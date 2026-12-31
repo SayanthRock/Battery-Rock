@@ -53,9 +53,40 @@ class Prefs(context: Context) {
     var unplugSoundName: String?
         get() = prefs.getString("unplug_sound_name", null)
         set(v) = prefs.edit().putString("unplug_sound_name", v).apply()
+    /** Built-in synthesized preset ids (see ChargeSound.presets). A custom
+     *  audio URI, when set, takes precedence over the preset. */
+    var chargeSoundPreset: String
+        get() = prefs.getString("charge_sound_preset", "aurora") ?: "aurora"
+        set(v) = prefs.edit().putString("charge_sound_preset", v).apply()
+    var unplugSoundPreset: String
+        get() = prefs.getString("unplug_sound_preset", "aurora") ?: "aurora"
+        set(v) = prefs.edit().putString("unplug_sound_preset", v).apply()
     var soundVolume: Int
         get() = prefs.getInt("sound_volume", 80)
         set(v) = prefs.edit().putInt("sound_volume", v).apply()
+    /** Voice alerts via the phone's real text-to-speech engine. */
+    var voiceAlertEnabled: Boolean
+        get() = prefs.getBoolean("voice_alert_on", false)
+        set(v) = prefs.edit().putBoolean("voice_alert_on", v).apply()
+    var voiceAlertLanguage: String
+        get() = prefs.getString("voice_alert_lang", "Malayalam") ?: "Malayalam"
+        set(v) = prefs.edit().putString("voice_alert_lang", v).apply()
+    /** Live 24-hour level graph inside the home-screen widget. */
+    var widgetShowGraph: Boolean
+        get() = prefs.getBoolean("widget_show_graph", false)
+        set(v) = prefs.edit().putBoolean("widget_show_graph", v).commit().let {}
+    /** Widget animation style: None/Pulse/Wave/Orbit/Glow. Android
+     *  widgets cannot animate smoothly; frames update a few times a
+     *  second and pause when the screen is off. */
+    var widgetAnimStyle: String
+        get() = prefs.getString("widget_anim_style", "None") ?: "None"
+        set(v) = prefs.edit().putString("widget_anim_style", v).commit().let {}
+    var widgetAnimSpeed: String
+        get() = prefs.getString("widget_anim_speed", "Normal") ?: "Normal"
+        set(v) = prefs.edit().putString("widget_anim_speed", v).commit().let {}
+    var widgetAnimChargingOnly: Boolean
+        get() = prefs.getBoolean("widget_anim_charging_only", true)
+        set(v) = prefs.edit().putBoolean("widget_anim_charging_only", v).commit().let {}
 
     var lowAlertEnabled: Boolean
         get() = prefs.getBoolean("low_alert_on", true)
@@ -176,6 +207,17 @@ class Prefs(context: Context) {
     var statusOverlay: Boolean
         get() = prefs.getBoolean("status_overlay", false)
         set(v) = prefs.edit().putBoolean("status_overlay", v).apply()
+    /** Cover mode: opaque pill sized/placed to visually cover the
+     *  system battery icon area (closest Android allows without root). */
+    var statusOverlayCover: Boolean
+        get() = prefs.getBoolean("status_overlay_cover", true)
+        set(v) = prefs.edit().putBoolean("status_overlay_cover", v).apply()
+    var statusOverlayOffsetX: Int
+        get() = prefs.getInt("status_overlay_x", 0)
+        set(v) = prefs.edit().putInt("status_overlay_x", v).apply()
+    var statusOverlayOffsetY: Int
+        get() = prefs.getInt("status_overlay_y", 0)
+        set(v) = prefs.edit().putInt("status_overlay_y", v).apply()
 
 
     // ---- Ampere-style extras (own implementation, all free) ----
