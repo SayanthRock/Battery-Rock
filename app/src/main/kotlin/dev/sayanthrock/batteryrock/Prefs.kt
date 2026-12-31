@@ -62,22 +62,52 @@ class Prefs(context: Context) {
     // ---- Widget customisation ----
     var widgetStyle: String
         get() = prefs.getString(KEY_WIDGET_STYLE, "Dark") ?: "Dark"
-        set(value) = prefs.edit().putString(KEY_WIDGET_STYLE, value).apply()
+        set(value) = prefs.edit().putString(KEY_WIDGET_STYLE, value).commit().let {}
     var widgetShowStatus: Boolean
         get() = prefs.getBoolean(KEY_WIDGET_STATUS, true)
-        set(value) = prefs.edit().putBoolean(KEY_WIDGET_STATUS, value).apply()
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_STATUS, value).commit().let {}
     var widgetShowTemp: Boolean
         get() = prefs.getBoolean(KEY_WIDGET_TEMP, true)
-        set(value) = prefs.edit().putBoolean(KEY_WIDGET_TEMP, value).apply()
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_TEMP, value).commit().let {}
     var widgetShowVoltage: Boolean
         get() = prefs.getBoolean(KEY_WIDGET_VOLTAGE, false)
-        set(value) = prefs.edit().putBoolean(KEY_WIDGET_VOLTAGE, value).apply()
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_VOLTAGE, value).commit().let {}
     var widgetShowPower: Boolean
         get() = prefs.getBoolean(KEY_WIDGET_POWER, false)
-        set(value) = prefs.edit().putBoolean(KEY_WIDGET_POWER, value).apply()
+        set(value) = prefs.edit().putBoolean(KEY_WIDGET_POWER, value).commit().let {}
     var widgetTapAction: String
         get() = prefs.getString(KEY_WIDGET_TAP, "Open app") ?: "Open app"
-        set(value) = prefs.edit().putString(KEY_WIDGET_TAP, value).apply()
+        set(value) = prefs.edit().putString(KEY_WIDGET_TAP, value).commit().let {}
+    var widgetColor: String
+        get() = prefs.getString("widget_color", "Green") ?: "Green"
+        set(value) { prefs.edit().putString("widget_color", value).commit() }
+    var widgetOpacity: Int
+        get() = prefs.getInt("widget_opacity", 100)
+        set(value) { prefs.edit().putInt("widget_opacity", value).commit() }
+    var widgetCorner: Int
+        get() = prefs.getInt("widget_corner", 24)
+        set(value) { prefs.edit().putInt("widget_corner", value).commit() }
+    var widgetTextSize: String
+        get() = prefs.getString("widget_text_size", "Medium") ?: "Medium"
+        set(value) { prefs.edit().putString("widget_text_size", value).commit() }
+    var widgetLayout: String
+        get() = prefs.getString("widget_layout", "Detailed") ?: "Detailed"
+        set(value) { prefs.edit().putString("widget_layout", value).commit() }
+    var widgetVisual: String
+        get() = prefs.getString("widget_visual", "Ring") ?: "Ring"
+        set(value) { prefs.edit().putString("widget_visual", value).commit() }
+    var widgetOrder: String
+        get() = prefs.getString("widget_order", "Status first") ?: "Status first"
+        set(value) { prefs.edit().putString("widget_order", value).commit() }
+    var widgetShowHealth: Boolean
+        get() = prefs.getBoolean("widget_show_health", false)
+        set(value) { prefs.edit().putBoolean("widget_show_health", value).commit() }
+    var widgetShowCurrent: Boolean
+        get() = prefs.getBoolean("widget_show_current", false)
+        set(value) { prefs.edit().putBoolean("widget_show_current", value).commit() }
+    var widgetShowCapacity: Boolean
+        get() = prefs.getBoolean("widget_show_capacity", false)
+        set(value) { prefs.edit().putBoolean("widget_show_capacity", value).commit() }
 
     // ---- LSPosed hook switches (all default OFF) ----
 

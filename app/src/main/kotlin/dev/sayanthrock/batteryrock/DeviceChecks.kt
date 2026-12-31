@@ -13,6 +13,9 @@ import android.os.Process
 import android.provider.Settings
 import android.hardware.display.DisplayManager
 import java.io.File
+import android.os.Environment
+import android.os.StatFs
+import android.os.SystemClock
 
 /** Real device state for the Improve tab. Read-only; changes happen in
  *  the system Settings screens each card opens. */
@@ -197,5 +200,93 @@ object DeviceChecks {
             .setData(Uri.parse("package:$packageName"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(intent) }
+    }
+
+    fun thermalLabel(context: Context): String = runCatching {
+        if (Build.VERSION.SDK_INT < 29) return@runCatching "Not available"
+        when (context.getSystemService(PowerManager::class.java)?.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_NONE -> "None"
+            PowerManager.THERMAL_STATUS_LIGHT -> "Light"
+            PowerManager.THERMAL_STATUS_MODERATE -> "Moderate"
+            PowerManager.THERMAL_STATUS_SEVERE -> "Severe"
+            PowerManager.THERMAL_STATUS_CRITICAL -> "Critical"
+            PowerManager.THERMAL_STATUS_EMERGENCY -> "Emergency"
+            PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
+            else -> "Unknown"
+        }
+    }.getOrDefault("Unknown")
+
+    fun screenOnLabel(context: Context): String = runCatching {
+        if (context.getSystemService(PowerManager::class.java)?.isInteractive == true)
+            "Screen on" else "Screen off"
+    }.getOrDefault("Unknown")
+
+    fun deviceIdleLabel(context: Context): String = runCatching {
+        if (Build.VERSION.SDK_INT < 23) "Not available"
+        else if (context.getSystemService(PowerManager::class.java)?.isDeviceIdleMode == true)
+            "Doze (device idle)" else "Not in Doze"
+    }.getOrDefault("Unknown")
+
+    fun uptimeLabel(): String {
+        val ms = SystemClock.elapsedRealtime()
+        val h = ms / 3_600_000; val m = (ms % 3_600_000) / 60_000
+        return if (h >= 24) "${h / 24} d ${h % 24} h" else "$h h $m min"
+    }
+
+    fun storageLabel(): String = runCatching {
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val total = stat.totalBytes; val free = stat.availableBytes
+        fun gb(b: Long) = "%.1f GB".format(b / 1_000_000_000.0)
+        "${gb(free)} free of ${gb(total)}"
+    }.getOrDefault("Unknown")
+
+    fun storageFraction(): Float? = runCatching {
+        val stat = StatFs(Environment.getDataDirectory().path)
+        if (stat.totalBytes > 0) stat.availableBytes.toFloat() / stat.totalBytes else null
+    }.getOrNull()
+
+    fun ramLabel(context: Context): String = runCatching {
+        val info = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+        fun gb(b: Long) = "%.1f GB".format(b / 1_000_000_000.0)
+        "${gb(info.availMem)} available of ${gb(info.totalMem)}" +
+            if (info.lowMemory) " · low memory" else ""
+    }.getOrDefault("Unknown")
+
+    fun ramFraction(context: Context): Float? = runCatching {
+        val info = ActivityManager.MemoryInfo()
+        context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
+        if (info.totalMem > 0) info.availMem.toFloat() / info.totalMem else null
+    }.getOrNull()
+
+    fun displayLabel(context: Context): String = runCatching {
+        val display = context.getSystemService(DisplayManager::class.java)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            ?: return@runCatching "Unknown"
+        val mode = display.mode
+        "${mode.physicalWidth} × ${mode.physicalHeight} · ${display.refreshRate.toInt()} Hz"
+    }.getOrDefault("Unknown")
+
+    /** Design capacity only if the phone actually exposes it: power profile
+     *  reflection or readable power_supply sysfs. Null = Unknown, never guessed. */
+    fun designCapacityMah(context: Context): Int? {
+        // sysfs charge_full_design / energy_full_design (micro units)
+        for (path in listOf(
+            "/sys/class/power_supply/battery/charge_full_design",
+            "/sys/class/power_supply/battery/charge_full"
+        )) {
+            val v = runCatching { File(path).readText().trim().toLongOrNull() }.getOrNull()
+            if (v != null && v > 0) {
+                val mah = if (v > 100_000) v / 1000 else v
+                if (mah in 500..20000) return mah.toInt()
+            }
+        }
+        return runCatching {
+            val cls = Class.forName("com.android.internal.os.PowerProfile")
+            val ctor = cls.getConstructor(Context::class.java)
+            val profile = ctor.newInstance(context)
+            val value = cls.getMethod("getBatteryCapacity").invoke(profile) as? Double
+            value?.takeIf { it in 500.0..20000.0 }?.toInt()
+        }.getOrNull()
     }
 }

@@ -16,6 +16,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -35,6 +48,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -57,6 +72,10 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -98,7 +117,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -220,31 +241,7 @@ private fun BatteryRockApp() {
                         },
                         bottomBar = {
                             if (!wide) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                                ) {
-                                NavigationBar(
-                                    modifier = Modifier.clip(RoundedCornerShape(28.dp)),
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                    tonalElevation = 6.dp
-                                ) {
-                                    Tab.entries.forEach { item ->
-                                        NavigationBarItem(
-                                            selected = tab == item,
-                                            onClick = { tab = item },
-                                            icon = {
-                                                Icon(item.icon, contentDescription = item.label)
-                                            },
-                                            label = { Text(item.label) },
-                                            colors = NavigationBarItemDefaults.colors(
-                                                indicatorColor = MaterialTheme.colorScheme.primaryContainer
-                                            )
-                                        )
-                                    }
-                                }
-                                }
+                                RockNavigationBar(tab) { tab = it }
                             }
                         }
                     ) { padding ->
@@ -259,7 +256,15 @@ private fun BatteryRockApp() {
                                     .widthIn(max = 720.dp)
                                     .fillMaxSize()
                             ) {
-                                when (tab) {
+                                AnimatedContent(
+                                    targetState = tab,
+                                    transitionSpec = {
+                                        (fadeIn(tween(220)) + slideInVertically(tween(220)) { it / 24 })
+                                            .togetherWith(fadeOut(tween(120)))
+                                    },
+                                    label = "tab"
+                                ) { currentTab ->
+                                when (currentTab) {
                                     Tab.HOME -> HomeScreen(snapshot, prefs) {
                                         snapshot = BatterySnapshot.read(context)
                                         prefs.recordSample(snapshot)
@@ -281,9 +286,70 @@ private fun BatteryRockApp() {
                                         }
                                     )
                                 }
+                                }
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RockNavigationBar(selected: Tab, onSelect: (Tab) -> Unit) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 8.dp,
+        shadowElevation = 10.dp
+    ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Tab.entries.forEach { item ->
+                val isSelected = selected == item
+                val bg by androidx.compose.animation.animateColorAsState(
+                    if (isSelected) MaterialTheme.colorScheme.primary
+                    else Color.Transparent,
+                    tween(260), label = "navBg"
+                )
+                val fg by androidx.compose.animation.animateColorAsState(
+                    if (isSelected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tween(260), label = "navFg"
+                )
+                val scale by animateFloatAsState(
+                    if (isSelected) 1.12f else 1f, tween(260), label = "navScale"
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(bg)
+                        .clickable { onSelect(item) }
+                        .padding(vertical = 7.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        item.icon, contentDescription = item.label, tint = fg,
+                        modifier = Modifier.size(23.dp)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                    )
+                    Text(
+                        item.label, color = fg,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1
+                    )
                 }
             }
         }
@@ -312,8 +378,19 @@ private fun InfoCard(
     detail: String? = null
 ) {
     var showDetail by remember { mutableStateOf(false) }
+    var appeared by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { appeared = true }
+    val enter by animateFloatAsState(
+        if (appeared) 1f else 0f, tween(450, easing = FastOutSlowInEasing), label = "enter"
+    )
     Card(
         modifier = modifier
+            .graphicsLayer {
+                alpha = enter
+                translationY = (1f - enter) * 28f
+                scaleX = 0.97f + 0.03f * enter
+                scaleY = 0.97f + 0.03f * enter
+            }
             .heightIn(min = 96.dp)
             .clickable { showDetail = true },
         shape = RoundedCornerShape(24.dp),
@@ -335,8 +412,12 @@ private fun InfoCard(
             )
             if (fraction != null) {
                 Spacer(Modifier.height(10.dp))
+                val animatedFraction by animateFloatAsState(
+                    fraction.coerceIn(0f, 1f), tween(700, easing = FastOutSlowInEasing),
+                    label = "fraction"
+                )
                 LinearProgressIndicator(
-                    progress = { fraction.coerceIn(0f, 1f) },
+                    progress = { animatedFraction },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(8.dp)
@@ -401,14 +482,28 @@ private fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
+            val pulse = rememberInfiniteTransition(label = "pulse")
+            val glow by pulse.animateFloat(
+                initialValue = 0.55f, targetValue = 1f,
+                animationSpec = infiniteRepeatable(tween(1600), RepeatMode.Reverse),
+                label = "glow"
+            )
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer
-                )
+                shape = RoundedCornerShape(32.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
                 Column(
                     Modifier
                         .fillMaxWidth()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primaryContainer,
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                        .copy(alpha = glow)
+                                )
+                            )
+                        )
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -558,6 +653,121 @@ private fun HomeScreen(
             }
         }
 
+        item { SectionTitle("More real battery & phone info") }
+        item {
+            val designMah = remember { DeviceChecks.designCapacityMah(context) }
+            val drainRate = remember(prefs) { ratePerHour(prefs.samples(), charging = false) }
+            val chargeRate = remember(prefs) { ratePerHour(prefs.samples(), charging = true) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Design capacity",
+                        designMah?.let { "$it mAh" } ?: "Unknown",
+                        Modifier.weight(1f),
+                        fraction = if (designMah != null && snapshot.chargeCounterMah != null)
+                            snapshot.chargeCounterMah.toFloat() / designMah else null,
+                        fractionLabel = if (designMah != null && snapshot.chargeCounterMah != null)
+                            "Remaining vs design capacity" else null,
+                        detail = "Design capacity is shown only when this phone exposes it through " +
+                            "its power profile or power_supply files. Many phones block it for normal " +
+                            "apps; then it stays Unknown. This is different from the estimated full " +
+                            "capacity card above, which is calculated from live readings.")
+                    InfoCard("Battery present / low",
+                        (if (snapshot.present) "Present" else "Not reported") +
+                            (snapshot.batteryLow?.let { if (it) " · Low" else " · Not low" } ?: ""),
+                        Modifier.weight(1f),
+                        detail = "Present and battery-low flags exactly as Android reports them.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Average current",
+                        snapshot.currentAverageMa?.let { "$it mA" } ?: "Not provided",
+                        Modifier.weight(1f),
+                        detail = "Average current from Android BatteryManager when the phone provides it.")
+                    InfoCard("Energy counter",
+                        snapshot.energyCounterWh?.let { "${"%.2f".format(it)} Wh" } ?: "Not provided",
+                        Modifier.weight(1f),
+                        detail = "Remaining energy counter from Android when provided, converted from nanowatt-hours.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Capacity property",
+                        snapshot.capacityPercent?.let { "$it%" } ?: "Not provided",
+                        Modifier.weight(1f),
+                        fraction = snapshot.capacityPercent?.let { it / 100f },
+                        fractionLabel = snapshot.capacityPercent?.let { "$it% (BatteryManager capacity)" },
+                        detail = "BatteryManager capacity property. Raw level/scale: " +
+                            "${snapshot.levelRaw ?: "unknown"}/${snapshot.scaleRaw ?: "unknown"}.")
+                    InfoCard("Time to full",
+                        snapshot.chargeTimeRemainingMs?.let { formatDuration(it) } ?: "Not provided",
+                        Modifier.weight(1f),
+                        detail = "Android computeChargeTimeRemaining estimate while charging. " +
+                            "Android gives no official time-to-empty to normal apps, so drain rate below is measured from samples.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Charging speed (measured)",
+                        chargeRate?.let { "+${"%.1f".format(it)} %/hour" } ?: "Not enough data yet",
+                        Modifier.weight(1f),
+                        detail = "Measured from real samples recorded on this phone in the last 24 hours.")
+                    InfoCard("Drain rate (measured)",
+                        drainRate?.let { "${"%.1f".format(it)} %/hour" } ?: "Not enough data yet",
+                        Modifier.weight(1f),
+                        detail = "Measured from real samples recorded on this phone in the last 24 hours. " +
+                            "Turn on monitoring for better measurement.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Phone",
+                        "${Build.MANUFACTURER} ${Build.MODEL}",
+                        Modifier.weight(1f),
+                        detail = "Brand: ${Build.BRAND}\nManufacturer: ${Build.MANUFACTURER}\n" +
+                            "Model: ${Build.MODEL}\nDevice: ${Build.DEVICE}\nProduct: ${Build.PRODUCT}\n" +
+                            "Hardware: ${Build.HARDWARE}\nBoard: ${Build.BOARD}")
+                    InfoCard("Android version",
+                        "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+                        Modifier.weight(1f),
+                        detail = "Android ${Build.VERSION.RELEASE}, SDK/API ${Build.VERSION.SDK_INT}, " +
+                            "security patch ${Build.VERSION.SECURITY_PATCH ?: "unknown"}.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Thermal / screen",
+                        "${DeviceChecks.thermalLabel(context)} · ${DeviceChecks.screenOnLabel(context)}",
+                        Modifier.weight(1f),
+                        detail = "Thermal status: ${DeviceChecks.thermalLabel(context)}. " +
+                            "${DeviceChecks.screenOnLabel(context)}. ${DeviceChecks.deviceIdleLabel(context)}. " +
+                            "Battery Saver: ${if (DeviceChecks.isPowerSaveMode(context)) "On" else "Off"}.")
+                    InfoCard("Uptime",
+                        DeviceChecks.uptimeLabel(),
+                        Modifier.weight(1f),
+                        detail = "Time since the phone last restarted, from Android elapsed realtime.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Storage",
+                        DeviceChecks.storageLabel(),
+                        Modifier.weight(1f),
+                        fraction = DeviceChecks.storageFraction(),
+                        fractionLabel = DeviceChecks.storageFraction()?.let {
+                            "${(it * 100).roundToInt()}% free" },
+                        detail = "Real internal storage free/total from Android StatFs.")
+                    InfoCard("RAM",
+                        DeviceChecks.ramLabel(context),
+                        Modifier.weight(1f),
+                        fraction = DeviceChecks.ramFraction(context),
+                        fractionLabel = DeviceChecks.ramFraction(context)?.let {
+                            "${(it * 100).roundToInt()}% available" },
+                        detail = "Real available/total RAM from Android ActivityManager.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    InfoCard("Display",
+                        DeviceChecks.displayLabel(context),
+                        Modifier.weight(1f),
+                        detail = "Resolution and current refresh rate. Brightness: " +
+                            "${DeviceChecks.brightnessLabel(context)}. Timeout: ${DeviceChecks.screenTimeoutLabel(context)}.")
+                    InfoCard("Plugged / source",
+                        snapshot.powerSourceLabel,
+                        Modifier.weight(1f),
+                        fraction = snapshot.levelPercent?.let { it / 100f },
+                        fractionLabel = snapshot.levelPercent?.let { "$it% · ${snapshot.statusLabel}" },
+                        detail = "Plugged state from Android: AC, USB, wireless, dock, or on battery.")
+                }
+            }
+        }
         item { SectionTitle("Monitoring") }
         item {
             Card(
@@ -678,6 +888,13 @@ private fun TopAppsTodayCard() {
 private fun BatteryRing(levelPercent: Int?) {
     val ringColor = MaterialTheme.colorScheme.primary
     val trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.15f)
+    val animatedLevel by animateIntAsState(
+        levelPercent ?: 0, tween(900, easing = FastOutSlowInEasing), label = "level"
+    )
+    val animatedFraction by animateFloatAsState(
+        (levelPercent ?: 0).coerceIn(0, 100) / 100f,
+        tween(900, easing = FastOutSlowInEasing), label = "ring"
+    )
     Box(Modifier.size(176.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val stroke = 16.dp.toPx()
@@ -688,7 +905,7 @@ private fun BatteryRing(levelPercent: Int?) {
                 useCenter = false,
                 style = Stroke(width = stroke, cap = StrokeCap.Round)
             )
-            val fraction = (levelPercent ?: 0).coerceIn(0, 100) / 100f
+            val fraction = animatedFraction
             if (fraction > 0f) {
                 drawArc(
                     color = ringColor,
@@ -700,7 +917,7 @@ private fun BatteryRing(levelPercent: Int?) {
             }
         }
         Text(
-            levelPercent?.let { "$it%" } ?: "--%",
+            levelPercent?.let { "$animatedLevel%" } ?: "--%",
             style = MaterialTheme.typography.displayMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1310,12 +1527,22 @@ private fun SettingsScreen(
     var chargePercent by remember { mutableIntStateOf(prefs.chargeAlertPercent) }
     var tempAlert by remember { mutableStateOf(prefs.tempAlertEnabled) }
     var tempLimit by remember { mutableIntStateOf(prefs.tempAlertC) }
-    var widgetStyle by remember { mutableStateOf(prefs.widgetStyle) }
+    var widgetStyle by remember { mutableStateOf(if (prefs.widgetStyle == "Green") "Colour" else prefs.widgetStyle) }
     var widgetStatus by remember { mutableStateOf(prefs.widgetShowStatus) }
     var widgetTemp by remember { mutableStateOf(prefs.widgetShowTemp) }
     var widgetVoltage by remember { mutableStateOf(prefs.widgetShowVoltage) }
     var widgetPower by remember { mutableStateOf(prefs.widgetShowPower) }
     var widgetTap by remember { mutableStateOf(prefs.widgetTapAction) }
+    var widgetColor by remember { mutableStateOf(prefs.widgetColor) }
+    var widgetOpacity by remember { mutableIntStateOf(prefs.widgetOpacity) }
+    var widgetCorner by remember { mutableIntStateOf(prefs.widgetCorner) }
+    var widgetTextSize by remember { mutableStateOf(prefs.widgetTextSize) }
+    var widgetLayout by remember { mutableStateOf(prefs.widgetLayout) }
+    var widgetVisual by remember { mutableStateOf(prefs.widgetVisual) }
+    var widgetOrder by remember { mutableStateOf(prefs.widgetOrder) }
+    var widgetHealth by remember { mutableStateOf(prefs.widgetShowHealth) }
+    var widgetCurrent by remember { mutableStateOf(prefs.widgetShowCurrent) }
+    var widgetCapacity by remember { mutableStateOf(prefs.widgetShowCapacity) }
     var hookJobs by remember { mutableStateOf(prefs.hookTelemetryJobs) }
     var hookAlarms by remember { mutableStateOf(prefs.hookTelemetryAlarms) }
     var hookWakelock by remember { mutableStateOf(prefs.hookWakelockCap) }
@@ -1457,7 +1684,7 @@ private fun SettingsScreen(
                     Text("Style", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        listOf("Dark", "Light", "Green", "Transparent")
+                        listOf("Dark", "Light", "Colour", "Transparent")
                             .forEachIndexed { index, style ->
                                 SegmentedButton(
                                     selected = widgetStyle == style,
@@ -1504,6 +1731,115 @@ private fun SettingsScreen(
                                 ) { Text(action, maxLines = 1) }
                             }
                     }
+
+                    Spacer(Modifier.height(16.dp))
+                    Text("Live preview", style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold)
+                    Spacer(Modifier.height(8.dp))
+                    WidgetPreview(
+                        style = widgetStyle, colorName = widgetColor,
+                        opacity = widgetOpacity, corner = widgetCorner,
+                        textSize = widgetTextSize, layout = widgetLayout,
+                        visual = widgetVisual, order = widgetOrder,
+                        showStatus = widgetStatus, showTemp = widgetTemp,
+                        showVoltage = widgetVoltage, showPower = widgetPower,
+                        showHealth = widgetHealth, showCurrent = widgetCurrent,
+                        showCapacity = widgetCapacity
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text("Placed widget updates immediately when you change anything below. " +
+                        "Resize it on the home screen by long-pressing it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(12.dp))
+                    Text("Colour (use Style = Colour)", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    listOf(listOf("Green", "Blue", "Purple", "Orange"),
+                        listOf("Pink", "Teal", "Black", "White")).forEach { rowColors ->
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                            rowColors.forEachIndexed { index, name ->
+                                SegmentedButton(selected = widgetColor == name,
+                                    onClick = { widgetColor = name; prefs.widgetColor = name
+                                        if (widgetStyle != "Colour") {
+                                            widgetStyle = "Colour"; prefs.widgetStyle = "Colour"
+                                        }
+                                        BatteryWidgetProvider.updateAll(context) },
+                                    shape = SegmentedButtonDefaults.itemShape(index, 4)
+                                ) { Text(name, maxLines = 1) }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                    Text("Transparency: $widgetOpacity% solid", style = MaterialTheme.typography.bodyLarge)
+                    Slider(value = widgetOpacity.toFloat(),
+                        onValueChange = { widgetOpacity = it.roundToInt()
+                            prefs.widgetOpacity = widgetOpacity
+                            BatteryWidgetProvider.updateAll(context) },
+                        valueRange = 10f..100f, steps = 17)
+                    Text("Corner radius: $widgetCorner dp", style = MaterialTheme.typography.bodyLarge)
+                    Slider(value = widgetCorner.toFloat(),
+                        onValueChange = { widgetCorner = it.roundToInt()
+                            prefs.widgetCorner = widgetCorner
+                            BatteryWidgetProvider.updateAll(context) },
+                        valueRange = 0f..40f, steps = 19)
+                    Text("Layout / size style", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Compact", "Detailed", "Wide").forEachIndexed { index, name ->
+                            SegmentedButton(selected = widgetLayout == name,
+                                onClick = { widgetLayout = name; prefs.widgetLayout = name
+                                    BatteryWidgetProvider.updateAll(context) },
+                                shape = SegmentedButtonDefaults.itemShape(index, 3)
+                            ) { Text(name, maxLines = 1) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Ring or bar", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Ring", "Bar", "None").forEachIndexed { index, name ->
+                            SegmentedButton(selected = widgetVisual == name,
+                                onClick = { widgetVisual = name; prefs.widgetVisual = name
+                                    BatteryWidgetProvider.updateAll(context) },
+                                shape = SegmentedButtonDefaults.itemShape(index, 3)
+                            ) { Text(name, maxLines = 1) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Text size", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Small", "Medium", "Large", "Extra large")
+                            .forEachIndexed { index, name ->
+                            SegmentedButton(selected = widgetTextSize == name,
+                                onClick = { widgetTextSize = name; prefs.widgetTextSize = name
+                                    BatteryWidgetProvider.updateAll(context) },
+                                shape = SegmentedButtonDefaults.itemShape(index, 4)
+                            ) { Text(name, maxLines = 1) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Item order", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(8.dp))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf("Status first", "Details first").forEachIndexed { index, name ->
+                            SegmentedButton(selected = widgetOrder == name,
+                                onClick = { widgetOrder = name; prefs.widgetOrder = name
+                                    BatteryWidgetProvider.updateAll(context) },
+                                shape = SegmentedButtonDefaults.itemShape(index, 2)
+                            ) { Text(name, maxLines = 1) }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SwitchRow("Show health", "Real Android health state.", widgetHealth) {
+                        widgetHealth = it; prefs.widgetShowHealth = it
+                        BatteryWidgetProvider.updateAll(context) }
+                    SwitchRow("Show current", "Real mA when provided.", widgetCurrent) {
+                        widgetCurrent = it; prefs.widgetShowCurrent = it
+                        BatteryWidgetProvider.updateAll(context) }
+                    SwitchRow("Show capacity left", "Real mAh remaining when provided.", widgetCapacity) {
+                        widgetCapacity = it; prefs.widgetShowCapacity = it
+                        BatteryWidgetProvider.updateAll(context) }
                     Spacer(Modifier.height(12.dp))
                     OutlinedButton(
                         onClick = { BatteryWidgetProvider.updateAll(context) },
@@ -1586,57 +1922,186 @@ private fun SettingsScreen(
         item { SectionTitle("About") }
         item {
             Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceVariant
-                )
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(
-                        "Battery-Rock 2.0.1",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Completely rewritten. Every number is real device data, " +
-                            "a labelled calculation, or an honest \"Unknown\". " +
-                            "No fake percentages, no dead buttons, no assumed capacity.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(
+                    Modifier.fillMaxWidth().background(
+                        Brush.linearGradient(listOf(
+                            MaterialTheme.colorScheme.primaryContainer,
+                            MaterialTheme.colorScheme.surfaceVariant))
+                    ).padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primary) {
+                        Icon(Icons.Filled.BatteryChargingFull, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.padding(14.dp).size(34.dp))
+                    }
                     Spacer(Modifier.height(12.dp))
-                    Button(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/SayanthRock")))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Follow SayanthRock on GitHub") }
+                    Text("Battery-Rock", style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text("Version ${BuildConfig.VERSION_NAME} · Made by Sayanth Rock",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Spacer(Modifier.height(10.dp))
+                    Text("Real battery data, honest Unknown values, no fake percentages " +
+                        "and no dead buttons. Every option really works, or says clearly why Android blocks it.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        }
+        item {
+            Card(shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                Column(Modifier.padding(16.dp)) {
+                    listOf(
+                        "Live level, health, temperature, voltage, current and power",
+                        "Today drain, charging and most-used apps from real samples",
+                        "Customisable home-screen widget",
+                        "Optional LSPosed hooks, all off by default",
+                        "Works without root; root only adds the hooks"
+                    ).forEach { line ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.CheckCircle, contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.size(10.dp))
+                            Text(line, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Button(onClick = { runCatching { context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/SayanthRock"))) } },
+                        modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Star, contentDescription = null)
+                        Spacer(Modifier.size(8.dp)); Text("Follow SayanthRock on GitHub")
+                    }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/SayanthRock/Battery-Rock")))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Battery-Rock on GitHub") }
+                    OutlinedButton(onClick = { runCatching { context.startActivity(
+                        Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/SayanthRock/Battery-Rock"))) } },
+                        modifier = Modifier.fillMaxWidth()) { Text("Battery-Rock on GitHub") }
                     Spacer(Modifier.height(8.dp))
-                    OutlinedButton(
-                        onClick = {
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW,
-                                    Uri.parse("https://github.com/SayanthRock/Battery-Rock/releases")))
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Releases and updates") }
+                    OutlinedButton(onClick = { runCatching { context.startActivity(
+                        Intent(Intent.ACTION_VIEW,
+                            Uri.parse("https://github.com/SayanthRock/Battery-Rock/releases"))) } },
+                        modifier = Modifier.fillMaxWidth()) { Text("Releases and updates") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(onClick = {
+                        val share = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT,
+                                "Battery-Rock — real battery info, no fake numbers: " +
+                                "https://github.com/SayanthRock/Battery-Rock")
+                        }
+                        runCatching { context.startActivity(Intent.createChooser(share, "Share Battery-Rock")) }
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Share, contentDescription = null)
+                        Spacer(Modifier.size(8.dp)); Text("Share Battery-Rock")
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.Info, contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text("Test build signed with a debug key. Phone test decides if it works.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+
+@Composable
+private fun WidgetPreview(
+    style: String, colorName: String, opacity: Int, corner: Int,
+    textSize: String, layout: String, visual: String, order: String,
+    showStatus: Boolean, showTemp: Boolean, showVoltage: Boolean,
+    showPower: Boolean, showHealth: Boolean, showCurrent: Boolean,
+    showCapacity: Boolean
+) {
+    val context = LocalContext.current
+    val snapshot = remember(style, colorName, opacity, corner, textSize, layout,
+        visual, order, showStatus, showTemp, showVoltage, showPower,
+        showHealth, showCurrent, showCapacity) { BatterySnapshot.read(context) }
+    val base = when (style) {
+        "Light" -> Color(0xFFF2F7F2); "Transparent" -> Color.Transparent
+        "Dark" -> Color(0xFF14201A)
+        else -> Color(BatteryWidgetProvider.colorFor(colorName))
+    }
+    val bg = if (style == "Transparent") base else base.copy(alpha = opacity / 100f)
+    val fg = if (style == "Light" || (style == "Colour" && colorName == "White"))
+        Color(0xFF171D17) else Color.White
+    val scale = when (textSize) {
+        "Small" -> 0.8f; "Large" -> 1.25f; "Extra large" -> 1.5f; else -> 1f
+    }
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 130.dp)
+            .clip(RoundedCornerShape(corner.dp)).background(bg).padding(16.dp)
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (visual == "Ring" && layout != "Compact") {
+                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val stroke = 8.dp.toPx()
+                            drawArc(fg.copy(alpha = 0.25f), -90f, 360f, false,
+                                style = Stroke(stroke, cap = StrokeCap.Round))
+                            drawArc(fg, -90f,
+                                360f * (snapshot.levelPercent ?: 0) / 100f, false,
+                                style = Stroke(stroke, cap = StrokeCap.Round))
+                        }
+                    }
+                    Spacer(Modifier.size(10.dp))
+                }
+                Text(snapshot.levelPercent?.let { "$it%" } ?: "--%", color = fg,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = MaterialTheme.typography.headlineMedium.fontSize * scale)
+            }
+            if (visual == "Bar") {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { (snapshot.levelPercent ?: 0) / 100f },
+                    modifier = Modifier.fillMaxWidth().height(10.dp)
+                        .clip(RoundedCornerShape(5.dp)),
+                    color = fg, trackColor = fg.copy(alpha = 0.25f))
+            }
+            val status = listOfNotNull(
+                if (showStatus) snapshot.statusLabel else null,
+                if (showTemp) snapshot.temperatureC?.let { "${"%.1f".format(it)}°C" } else null
+            ).joinToString(" · ")
+            val details = if (layout == "Compact") "" else listOfNotNull(
+                if (showVoltage) snapshot.voltageV?.let { "${"%.2f".format(it)} V" } else null,
+                if (showPower) snapshot.wattage?.let { "${"%.1f".format(it)} W" } else null,
+                if (showCurrent) snapshot.currentMa?.let { "$it mA" } else null,
+                if (showHealth) "Health ${snapshot.healthLabel}" else null,
+                if (showCapacity) snapshot.chargeCounterMah?.let { "$it mAh left" } else null,
+                if (layout == "Wide") snapshot.powerSourceLabel else null
+            ).joinToString(" · ")
+            val lines = if (order == "Details first") listOf(details, status)
+                else listOf(status, details)
+            lines.filter { it.isNotEmpty() }.forEach {
+                Spacer(Modifier.height(6.dp))
+                Text(it, color = fg, style = MaterialTheme.typography.bodyMedium,
+                    fontSize = MaterialTheme.typography.bodyMedium.fontSize * scale)
+            }
+            if (layout != "Compact") {
+                Spacer(Modifier.height(6.dp))
+                Text("Refresh ⟳", color = fg, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+        }
     }
 }

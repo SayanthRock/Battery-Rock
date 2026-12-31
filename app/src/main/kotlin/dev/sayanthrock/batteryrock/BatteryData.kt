@@ -24,7 +24,13 @@ data class BatterySnapshot(
     val cycleCount: Int?,
     val chargeTimeRemainingMs: Long?,
     val technology: String?,
-    val present: Boolean
+    val present: Boolean,
+    val capacityPercent: Int? = null,
+    val currentAverageMa: Int? = null,
+    val energyCounterWh: Float? = null,
+    val batteryLow: Boolean? = null,
+    val levelRaw: Int? = null,
+    val scaleRaw: Int? = null
 ) {
     val isCharging: Boolean
         get() = status == BatteryManager.BATTERY_STATUS_CHARGING ||
@@ -103,6 +109,12 @@ data class BatterySnapshot(
                 null
             }
 
+            val capacity = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                ?: Int.MIN_VALUE
+            val currentAvgUa = manager?.getIntProperty(
+                BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE) ?: Int.MIN_VALUE
+            val energyNwh = manager?.getLongProperty(
+                BatteryManager.BATTERY_PROPERTY_ENERGY_COUNTER) ?: Long.MIN_VALUE
             return BatterySnapshot(
                 levelPercent = levelPercent,
                 status = intent?.getIntExtra(
@@ -123,7 +135,15 @@ data class BatterySnapshot(
                 cycleCount = cycleCount,
                 chargeTimeRemainingMs = chargeTimeRemaining,
                 technology = intent?.getStringExtra(BatteryManager.EXTRA_TECHNOLOGY),
-                present = intent?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false) ?: false
+                present = intent?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false) ?: false,
+                capacityPercent = capacity.takeIf { it in 0..100 },
+                currentAverageMa = if (currentAvgUa == Int.MIN_VALUE) null else currentAvgUa / 1000,
+                energyCounterWh = if (energyNwh == Long.MIN_VALUE || energyNwh <= 0) null
+                    else energyNwh / 1_000_000_000f,
+                batteryLow = if (intent?.hasExtra(BatteryManager.EXTRA_BATTERY_LOW) == true)
+                    intent.getBooleanExtra(BatteryManager.EXTRA_BATTERY_LOW, false) else null,
+                levelRaw = level.takeIf { it >= 0 },
+                scaleRaw = scale.takeIf { it > 0 }
             )
         }
     }
