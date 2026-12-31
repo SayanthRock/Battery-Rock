@@ -18,6 +18,7 @@ import kotlin.math.roundToInt
  * instead of an invented number. The only derived values are
  * [capacityMahEstimate] and [minutesToFullEstimate], and both are
  * estimates that must be labelled as such wherever they are shown.
+ * Used by every widget and the widget designer preview.
  */
 data class BatterySnapshot(
     val percentage: Int?,
