@@ -188,7 +188,15 @@ private fun BatteryRockApp() {
         }
     }
 
-    // Live updates from Android's battery broadcast; no polling.
+    // Re-read every second so precise decimals (81.01, 81.02...),
+    // current and watts move live; battery broadcasts alone are rare.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            snapshot = BatterySnapshot.read(context)
+        }
+    }
+    // Live updates from Android's battery broadcast.
     DisposableEffect(context) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
@@ -821,12 +829,9 @@ private fun HomeScreen(
                             val scaleMax = if (it > 6f) 9.2f else 4.4f
                             "${(it / scaleMax * 100).roundToInt()}% of a $scaleMax V scale (visual scale)"
                         },
-                        detail = "Real battery voltage from Android" +
-                            (snapshot.rawVoltageV?.takeIf { snapshot.voltageV != null &&
-                                it != snapshot.voltageV }
-                                ?.let { " (phone reported ${"%.2f".format(it)} V; " +
-                                    "Dual Cell mode doubles it for the pack voltage)" }
-                                ?: "") +
+                        detail = "Real cell voltage from the phone" +
+                            (snapshot.packVoltageV?.let {
+                                " (dual-cell pack ${"%.2f".format(it)} V)" } ?: "") +
                             ". Voltage rises while charging " +
                             "and falls as the battery empties."
                     )
@@ -1217,10 +1222,12 @@ private fun FastChargingChip(snapshot: BatterySnapshot) {
                 "minute; no fake slow/0 W is shown."
         else ->
             "${chargingSpeedType(watts)} · ${"%.1f".format(watts)} W" to
-                "Real power now: ${snapshot.voltageV?.let { "%.2f V".format(it) } ?: "?"} x " +
+                "Real power now: cell ${snapshot.voltageV?.let { "%.2f V".format(it) } ?: "?"}" +
+                (snapshot.packVoltageV?.let { " (pack ${"%.2f".format(it)} V)" } ?: "") +
+                " x " +
                 "${snapshot.currentMa?.let { "${abs(it)} mA" } ?: "?"} · ${snapshot.powerSourceLabel}. " +
                 "10 W+ is fast, 18 W+ very fast, 25 W+ super fast. " +
-                "Power falls near full and when warm."
+                (snapshot.taperNote ?: "Power falls near full and when warm.")
     }
     val isFast = charging && watts != null && watts >= 10f
     Surface(

@@ -46,6 +46,19 @@ data class BatterySnapshot(
     val estimatedFullMah: Int? = null,
     /** Voltage exactly as the phone reported it, before Dual Cell x2. */
     val rawVoltageV: Float? = null,
+    /** Real per-cell voltage (e.g. 4.237 V from battery_now_voltage_type). */
+    val cellVoltageV: Float? = null,
+    /** Dual-cell pack voltage = cell x2 (e.g. 8.47 V), only in Dual Cell mode. */
+    val packVoltageV: Float? = null,
+    val voltageSource: String? = null,
+    val dualCellMode: Boolean = false,
+    /** Voltage that correctly pairs with the reported current scale for
+     *  watts: cell voltage when current/counter are single-cell-equivalent
+     *  (this realme: counter full ~4650 mAh vs 5000 design), pack voltage
+     *  only when counter/current are pack-scale (full ~half of design).
+     *  Multiplying pack V by equivalent mA double-counts watts. */
+    val powerVoltageV: Float? = null,
+    val taperNote: String? = null,
     val designCapacityMah: Int? = null,
     /** Exact current in microamps after unit normalisation. */
     val currentUaExact: Int? = null,
@@ -73,7 +86,9 @@ data class BatterySnapshot(
             val w = wattage
             val measured = listOfNotNull(
                 w?.let { "%.1f W".format(it) },
-                voltageV?.let { "%.2f V".format(it) },
+                cellVoltageV?.let { "cell %.2f V".format(it) }
+                    ?: voltageV?.let { "%.2f V".format(it) },
+                packVoltageV?.let { "pack %.2f V".format(it) },
                 currentMa?.let { "${abs(it)} mA" }
             ).joinToString(" · ")
             vendorFastCharge?.let {
@@ -87,6 +102,10 @@ data class BatterySnapshot(
                 w >= 18f -> "Very fast charging (measured)"
                 w >= 10f -> "Fast charging (measured)"
                 w >= 5f -> "Normal charging (measured)"
+                // Above ~80% (and when warm) every fast charger tapers:
+                // low watts there are real taper, not a slow charger.
+                (levelPercent ?: 0) >= 80 ->
+                    "Charging (tapering above 80%, measured)"
                 w > 0f -> "Slow charging (measured)"
                 else -> "Charging · measuring power…"
             }
@@ -127,7 +146,7 @@ data class BatterySnapshot(
     /** Computed from real voltage and current, so it is labelled as such. */
     val wattage: Float?
         get() {
-            val v = voltageV ?: return null
+            val v = powerVoltageV ?: voltageV ?: return null
             // Below 20 mA while plugged is a sentinel/placeholder on
             // realme/ColorOS (it reports 1 mA), not real charging.
             val ua = currentUaExact?.takeIf { abs(it) >= 20_000 }
@@ -152,35 +171,57 @@ data class BatterySnapshot(
             val tempTenths = intent?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
                 ?: Int.MIN_VALUE
             // Voltage: EXTRA_VOLTAGE is millivolts on stock Android, but
-            // some realme/ColorOS builds report microvolts or use vendor
-            // keys. Normalise by magnitude; Unknown only if none given.
-            val voltageRaw = listOf(
-                BatteryManager.EXTRA_VOLTAGE, "voltage_now", "battery_voltage",
-                "vol_now", "batt_vol"
-            ).firstNotNullOfOrNull { key ->
+            // this realme reports EXTRA_VOLTAGE=4 (rounded whole volts)
+            // while the real cell voltage is in vendor extras:
+            // battery_now_voltage_type=4237 mV, battery_min_voltage_type
+            // =4233 mV. Prefer a plausible vendor millivolt value; never
+            // turn the rounded "4" into a fake 8.00 V by doubling it.
+            fun extraNumber(key: String): Long? =
                 intent?.extras?.get(key)?.let { v ->
                     when (v) {
-                        is Int -> v.takeIf { it > 0 }
-                        is Long -> v.takeIf { it > 0 }?.toInt()
-                        is String -> v.toIntOrNull()?.takeIf { it > 0 }
+                        is Int -> v.toLong()
+                        is Long -> v
+                        is String -> v.toLongOrNull()
                         else -> null
                     }
                 }
-            } ?: -1
-            val voltageV = when {
-                voltageRaw <= 0 -> null
-                voltageRaw > 100_000 -> voltageRaw / 1_000_000f // microvolts
-                voltageRaw > 100 -> voltageRaw / 1000f          // millivolts
-                else -> voltageRaw.toFloat()                    // already volts
-            }?.takeIf { it in 2f..6f }
-            // Dual-cell phones (many OnePlus/iQOO/realme) report half the
-            // real pack voltage, so measured watts look half. Only when
-            // the user turns Dual Cell mode on do we double it.
+            var voltageSource: String? = null
+            var cellVoltageV: Float? = null
+            for (key in listOf("battery_now_voltage_type", "battery_now_voltage",
+                "voltage_now", "batt_voltage_now", "battery_voltage",
+                "vol_now", "batt_vol", "battery_min_voltage_type")) {
+                val raw = extraNumber(key) ?: continue
+                val v = when {
+                    raw in 2_500..5_000 -> raw / 1000f        // millivolts
+                    raw in 2_500_000..5_000_000 -> raw / 1_000_000f // microvolts
+                    else -> null
+                }
+                if (v != null) { cellVoltageV = v; voltageSource = key; break }
+            }
+            val voltageRaw = extraNumber(BatteryManager.EXTRA_VOLTAGE)?.toInt() ?: -1
+            if (cellVoltageV == null && voltageRaw > 0) {
+                cellVoltageV = when {
+                    voltageRaw > 100_000 -> voltageRaw / 1_000_000f
+                    voltageRaw > 100 -> voltageRaw / 1000f
+                    voltageRaw in 3..6 -> voltageRaw.toFloat() // rounded volts
+                    else -> null
+                }?.takeIf { it in 2.5f..5f }
+                if (cellVoltageV != null) voltageSource =
+                    if (voltageRaw in 3..6) "EXTRA_VOLTAGE (rounded volts)"
+                    else "EXTRA_VOLTAGE"
+            }
+            val voltageV = cellVoltageV
+            // Dual-cell: pack voltage is cell x2 for DISPLAY (8.47 V).
+            // It must not be multiplied by the reported current when
+            // that current/counter are single-cell-equivalent — that
+            // double-counts watts (7.2 W shown, real ~3.8 W here).
             val dualCell = runCatching {
                 context.getSharedPreferences("battery_rock", Context.MODE_PRIVATE)
                     .getBoolean("dual_cell_mode", false)
             }.getOrDefault(false)
-            val correctedVoltageV = if (dualCell && voltageV != null) voltageV * 2f else voltageV
+            val packVoltageV = if (dualCell && cellVoltageV != null)
+                cellVoltageV * 2f else null
+            val correctedVoltageV = cellVoltageV
 
             // Vendor fast-charge evidence: scan battery extras for
             // VOOC/SUPERVOOC/fast-charge flags realme/OPPO may include.
@@ -394,46 +435,118 @@ data class BatterySnapshot(
                 if (mpp != null && mpp > 0f) {
                     val boundaryLevel = sp.getInt("precise_boundary_level", -1)
                     var boundaryUah = sp.getLong("precise_boundary_uah", 0L)
-                    if (boundaryLevel != levelPercent || boundaryUah <= 0L) {
-                        // New percent band. If we just crossed into it,
-                        // the counter now is ~the band start. Otherwise
-                        // seed the fraction from remaining/design so the
-                        // decimals start near the real position.
+                    val rawFraction = if (boundaryUah > 0L)
+                        (chargeCounterUah - boundaryUah) / 1000f / mpp else -99f
+                    // A stale boundary from an earlier session/charge can
+                    // sit far outside this percent band; the old code then
+                    // clamped the fraction to 0 and precise % stuck at
+                    // e.g. 81.0 forever. Validate and re-seed instead.
+                    val boundaryValid = boundaryLevel == levelPercent &&
+                        boundaryUah > 0L && rawFraction in -0.25f..1.25f
+                    if (!boundaryValid) {
                         val crossed = abs(levelPercent - boundaryLevel) == 1 &&
-                            boundaryUah > 0L
-                        val seedFraction = if (crossed) 0f else {
-                            val rawDesign = if (designMah != null && designMah > 0)
-                                chargeCounterUah / 1000f * 100f / designMah
-                            else levelPercent.toFloat()
-                            (rawDesign - rawDesign.toInt()).coerceIn(0f, 0.99f)
+                            boundaryUah > 0L &&
+                            abs(chargeCounterUah - boundaryUah) / 1000f < mpp * 1.5f
+                        // Seed inside the band: from counter/full estimate
+                        // only if it lands in this band, else mid-band.
+                        // (remaining/design fraction is unrelated and put
+                        // the boundary ahead of the counter -> stuck .00)
+                        val estPrecise = chargeCounterUah / 1000f / mpp
+                        val seedFraction = when {
+                            crossed && pluggedVal != 0 -> 0.01f
+                            crossed -> 0.98f
+                            estPrecise in levelPercent.toFloat()..
+                                (levelPercent + 0.99f) ->
+                                estPrecise - levelPercent
+                            else -> 0.5f
                         }
                         boundaryUah = chargeCounterUah -
                             (seedFraction * mpp * 1000).toLong()
                         sp.edit().putInt("precise_boundary_level", levelPercent)
-                            .putLong("precise_boundary_uah", boundaryUah).apply()
+                            .putLong("precise_boundary_uah", boundaryUah)
+                            .putLong("precise_boundary_time", nowMs).apply()
+                        preciseSource =
+                            "system level + charge-counter movement (calibrating)"
+                    } else {
+                        preciseSource =
+                            "system level + charge-counter fraction (calibrated)"
                     }
-                    val fraction = ((chargeCounterUah - boundaryUah) / 1000f / mpp)
-                        .coerceIn(0f, 0.99f)
+                    // Learn mAh-per-percent from real level crossings:
+                    // counter delta between successive integer levels.
+                    val crossLevel = sp.getInt("precise_cross_level", -1)
+                    val crossUah = sp.getLong("precise_cross_uah", 0L)
+                    val crossTime = sp.getLong("precise_cross_time", 0L)
+                    if (crossLevel >= 0 && crossUah > 0L &&
+                        levelPercent != crossLevel &&
+                        abs(levelPercent - crossLevel) in 1..3 &&
+                        nowMs - crossTime in 1..21_600_000L) {
+                        val sample = abs(chargeCounterUah - crossUah) / 1000f /
+                            abs(levelPercent - crossLevel)
+                        val lo = (designMah ?: 5000) * 0.5f / 100f
+                        val hi = (designMah ?: 5000) * 1.05f / 100f
+                        if (sample in lo..hi) {
+                            mahPerPercent = mahPerPercent
+                                ?.let { it * 0.6f + sample * 0.4f } ?: sample
+                            sp.edit().putFloat("mah_per_percent",
+                                mahPerPercent!!).apply()
+                        }
+                    }
+                    if (levelPercent != crossLevel) {
+                        sp.edit().putInt("precise_cross_level", levelPercent)
+                            .putLong("precise_cross_uah", chargeCounterUah)
+                            .putLong("precise_cross_time", nowMs).apply()
+                    }
+                    val mppNow = mahPerPercent ?: mpp
+                    val fraction = ((chargeCounterUah - boundaryUah) / 1000f /
+                        mppNow).coerceIn(0f, 0.99f)
                     precise = if (levelPercent >= 100) 100f
                         else levelPercent + fraction
-                    preciseSource =
-                        "system level + charge-counter fraction (calibrated)"
                 }
             }
+            // ---- Power voltage scale (dual-cell double-count guard) ----
+            // If counter full capacity is near design (4650 vs 5000 here),
+            // current/counter are single-cell-equivalent: watts =
+            // cell V x mA. Only if full is ~half of design are they
+            // pack-scale, where watts = pack V x mA.
+            val fullApproxMah = if (chargeCounterMahValue != null &&
+                (levelPercent ?: 0) >= 20)
+                chargeCounterMahValue * 100f / levelPercent!! else null
+            val packScale = dualCell && fullApproxMah != null &&
+                designMah != null && designMah > 0 &&
+                fullApproxMah < designMah * 0.65f
+            val powerVoltageV = when {
+                cellVoltageV == null -> null
+                packScale -> cellVoltageV * 2f
+                else -> cellVoltageV
+            }
+            val tempC = if (tempTenths == Int.MIN_VALUE) null
+                else tempTenths / 10f
+            val taperNote = if (pluggedVal != 0 &&
+                (levelPercent ?: 0) >= 80)
+                "Above 80% charging tapers to protect the battery" +
+                    (if ((tempC ?: 0f) >= 38f)
+                        ", and heat slows it further" else "") +
+                    " — lower watts now are real taper, not the charger's maximum."
+                else null
             val estimatedFullMah = mahPerPercent?.let { (it * 100).toInt() }
             val diagnostics = buildString {
                 append("plugged=").append(intent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0))
                 append(" status=").append(intent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1))
                 append("\nlevel=").append(level).append("/").append(scale)
                 append(" capacityProp=").append(capacity)
-                append("\nvoltageRaw=").append(voltageRaw)
-                append(" voltageV=").append(correctedVoltageV)
+                append("\nvoltageRaw(EXTRA_VOLTAGE)=").append(voltageRaw)
+                append(" cellVoltageV=").append(cellVoltageV)
+                append(" packVoltageV=").append(packVoltageV)
+                append("\nvoltageSource=").append(voltageSource)
                 append(" dualCell=").append(dualCell)
+                append(" powerVoltageV=").append(powerVoltageV)
+                append(" packScale=").append(packScale)
                 append("\ncurrentNowRaw=").append(currentUaRaw)
                 append(" currentAvgRaw=").append(currentAvgRaw)
                 append("\nchargeCounterRaw=").append(chargeCounterRaw)
                 append(" chargeCounterUah=").append(chargeCounterUah)
                 append("\ncurrentSource=").append(currentSource)
+                append(" chosenMa=").append(currentUa?.let { it / 1000 })
                 append(" derivedMa=").append(derivedMa)
                 append(" sensorUa=").append(sensorUa)
                 append("\nprecise=").append(precise)
@@ -484,6 +597,12 @@ data class BatterySnapshot(
                 currentSource = currentSource,
                 estimatedFullMah = estimatedFullMah,
                 rawVoltageV = voltageV,
+                cellVoltageV = cellVoltageV,
+                packVoltageV = packVoltageV,
+                voltageSource = voltageSource,
+                dualCellMode = dualCell,
+                powerVoltageV = powerVoltageV,
+                taperNote = taperNote,
                 designCapacityMah = designMah,
                 currentUaExact = currentUa,
                 currentAverageUaExact = currentAvgUa,

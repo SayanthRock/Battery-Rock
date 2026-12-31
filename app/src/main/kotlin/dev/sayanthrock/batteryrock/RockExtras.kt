@@ -275,7 +275,7 @@ internal fun DetailsExtrasCard(prefs: Prefs, snapshot: BatterySnapshot) {
                     Text("Voltage: ${snapshot.voltageV?.let { "${(it * 1000).roundToInt()} mV (%.2f V)".format(it) } ?: "Unknown"}")
                     Text("Current: ${snapshot.currentMa?.let { "${abs(it)} mA" } ?: "Unknown"}")
                     Text("Temperature: ${formatTemp(prefs, snapshot.temperatureC)}")
-                    if (prefs.dualCellMode) Text("Dual Cell mode is ON: voltage and watts are doubled to correct half-reporting phones.",
+                    if (prefs.dualCellMode) Text("Dual Cell mode is ON: cell voltage is shown with pack voltage (cell x2). Watts use the scale matching the charge counter, so they are not double-counted.",
                         style = MaterialTheme.typography.bodySmall)
                     Text("Fast charging appears when the charger delivers high current, usually early in the cycle; power tapers as the battery fills. Power = voltage × current.",
                         style = MaterialTheme.typography.bodySmall)
@@ -755,7 +755,7 @@ internal fun GeneralExtrasCard(prefs: Prefs) {
         XChoice(tr(prefs, "Temperature unit", "Temperature unit"),
             listOf("Celsius", "Fahrenheit"), unit) { unit = it; prefs.tempUnit = it }
         XToggle(tr(prefs, "Dual Cell Battery Mode", "Dual Cell Battery Mode"),
-            "Some dual-cell phones (many OnePlus, iQOO and realme models) report half the real voltage, so charging watts look half. Turn this on only if your wattage looks like half of your charger, to see corrected voltage and wattage everywhere.",
+            "Dual-cell phones (many OnePlus, iQOO and realme models) report per-cell voltage. Turn this on to also see pack voltage (cell x2). Watts are calculated on the same scale as the charge counter, so turning this on does not fake-double the watts.",
             dual) { dual = it; prefs.dualCellMode = it; MonitorService.sync(context) }
     }
 }
@@ -978,7 +978,8 @@ internal fun ChargerDiagnosticsCard(prefs: Prefs) {
         Text(
             "Charger: ${snapshot.chargerLabel}\n" +
                 "Watts measured: ${snapshot.wattage?.let { "%.2f W".format(it) } ?: "Unknown"}" +
-                " · Voltage: ${snapshot.voltageV?.let { "%.3f V".format(it) } ?: "Unknown"}" +
+                " · Cell voltage: ${snapshot.cellVoltageV?.let { "%.3f V".format(it) } ?: "Unknown"}" +
+                " · Pack voltage: ${snapshot.packVoltageV?.let { "%.3f V".format(it) } ?: "—"}" +
                 " · Current: ${snapshot.currentMa?.let { "$it mA" } ?: "Unknown"}" +
                 " · Avg current: ${snapshot.currentAverageMa?.let { "$it mA" } ?: "Unknown"}\n" +
                 "Precise level: ${snapshot.precisePercent?.let { "%.2f%%".format(it) } ?: "Unknown"}" +
@@ -1005,14 +1006,18 @@ internal fun ChargerDiagnosticsCard(prefs: Prefs) {
                 }
             }, modifier = Modifier.weight(1f)) { Text(if (copied) "Copied ✓" else "Copy") }
         }
+        if (snapshot.taperNote != null) {
+            Text(snapshot.taperNote!!, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         if (snapshot.isCharging && snapshot.wattage != null &&
-            snapshot.wattage!! in 5f..20f && !prefs.dualCellMode
+            snapshot.wattage!! in 1f..20f
         ) {
             Text(
                 "Watts look lower than a fast charger. Some realme/OPPO/OnePlus " +
-                    "dual-cell phones report half voltage — try Dual Cell Battery " +
-                    "Mode in General settings and compare. Near full battery, " +
-                    "charging power naturally drops.",
+                    "above 80% and when warm, charging tapers and watts drop " +
+                    "naturally — that is real taper, not the charger's maximum. " +
+                    "Dual Cell mode shows pack voltage without double-counting watts.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
