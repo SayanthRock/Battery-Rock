@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock.widget
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.readBatterySnapshot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -27,6 +28,7 @@ class BatteryDashboardWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class BatteryDashboardWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val battery = readBatterySnapshot(context)
         provideContent {
             WidgetCard {
                 Column(
@@ -39,7 +41,7 @@ class BatteryDashboardWidget : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "78%", // Placeholder
+                            text = battery.percentageText,
                             style = TextStyle(
                                 color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText),
                                 fontSize = 36.sp,
@@ -48,24 +50,24 @@ class BatteryDashboardWidget : GlanceAppWidget() {
                         )
                     }
                     Spacer(modifier = GlanceModifier.height(8.dp))
-                    LinearProgressBar(percentage = 78, isCharging = true)
+                    LinearProgressBar(percentage = battery.percentage ?: 0, isCharging = battery.isCharging)
                     Spacer(modifier = GlanceModifier.height(16.dp))
                     Row(
                         modifier = GlanceModifier.fillMaxWidth()
                     ) {
                         Column(modifier = GlanceModifier.defaultWeight()) {
                             Text(
-                                text = "Charging",
+                                text = battery.statusText,
                                 style = TextStyle(color = ColorProvider(day = WidgetTheme.AccentGreen, night = WidgetTheme.AccentGreen), fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             )
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
-                                text = "Fast charging",
+                                text = battery.temperatureText,
                                 style = TextStyle(color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText), fontSize = 14.sp)
                             )
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
-                                text = "18.6 W",
+                                text = battery.wattageText,
                                 style = TextStyle(color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText), fontSize = 14.sp)
                             )
                         }
@@ -76,19 +78,19 @@ class BatteryDashboardWidget : GlanceAppWidget() {
                             )
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
-                                text = "31°C",
+                                text = battery.healthText,
                                 style = TextStyle(color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText), fontSize = 14.sp)
                             )
                             Spacer(modifier = GlanceModifier.height(4.dp))
                             Text(
-                                text = "4.42 V · 2.8 A",
+                                text = "${battery.voltageText} · ${battery.currentText}",
                                 style = TextStyle(color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText), fontSize = 14.sp)
                             )
                         }
                     }
                     Spacer(modifier = GlanceModifier.height(16.dp))
                     Text(
-                        text = "ETA: ~46 min to 100%", // Placeholder
+                        text = battery.minutesToFullEstimate?.let { "ETA: ~$it min to 100% (est.)" } ?: battery.statusText,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 14.sp

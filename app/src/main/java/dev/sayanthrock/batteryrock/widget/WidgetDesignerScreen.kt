@@ -17,6 +17,12 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import dev.sayanthrock.batteryrock.ui.theme.BatteryRockTheme
+import androidx.compose.ui.platform.LocalContext
+import dev.sayanthrock.batteryrock.BatterySnapshot
+import dev.sayanthrock.batteryrock.readBatterySnapshot
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,6 +170,9 @@ fun SliderRow(label: String, value: Float, min: Float, max: Float, onValueChange
 
 @Composable
 fun WidgetLivePreview(config: WidgetConfig) {
+    // Preview shows this device's real battery values.
+    val context = LocalContext.current
+    val battery = remember { readBatterySnapshot(context) }
     Box(
         modifier = Modifier
             .background(
@@ -173,26 +182,26 @@ fun WidgetLivePreview(config: WidgetConfig) {
             .padding(config.internalPaddingDp.dp)
     ) {
         when (config.preset) {
-            LayoutPreset.COMPACT -> ComposeCompactLayout(config)
-            LayoutPreset.CLOCK_BATTERY -> ComposeClockBatteryLayout(config)
-            LayoutPreset.LARGE_CIRCULAR -> ComposeLargeCircularLayout(config)
-            LayoutPreset.WIDE -> ComposeWideLayout(config)
-            LayoutPreset.MINIMAL -> ComposeMinimalLayout(config)
-            LayoutPreset.CHARGING_DASHBOARD -> ComposeChargingDashboardLayout(config)
+            LayoutPreset.COMPACT -> ComposeCompactLayout(config, battery)
+            LayoutPreset.CLOCK_BATTERY -> ComposeClockBatteryLayout(config, battery)
+            LayoutPreset.LARGE_CIRCULAR -> ComposeLargeCircularLayout(config, battery)
+            LayoutPreset.WIDE -> ComposeWideLayout(config, battery)
+            LayoutPreset.MINIMAL -> ComposeMinimalLayout(config, battery)
+            LayoutPreset.CHARGING_DASHBOARD -> ComposeChargingDashboardLayout(config, battery)
         }
     }
 }
 
 @Composable
-fun ComposeCompactLayout(config: WidgetConfig) {
+fun ComposeCompactLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (config.ringEnabled) {
-            ComposeBatteryRing(config, percentage = 85)
+            ComposeBatteryRing(config, percentage = battery.percentage ?: 0)
             Spacer(modifier = Modifier.height(config.elementSpacingDp.dp))
         }
         if (config.showPercentage) {
             Text(
-                "85%",
+                battery.percentageText,
                 color = Color(config.textColor),
                 fontSize = config.percentageSizeSp.sp,
                 fontWeight = if (config.fontWeightBold) FontWeight.Bold else FontWeight.Normal
@@ -200,7 +209,7 @@ fun ComposeCompactLayout(config: WidgetConfig) {
         }
         if (config.showTemperature) {
             Text(
-                "34.2°C",
+                battery.temperatureText,
                 color = Color(config.textColor).copy(alpha = 0.7f),
                 fontSize = config.temperatureSizeSp.sp
             )
@@ -209,17 +218,17 @@ fun ComposeCompactLayout(config: WidgetConfig) {
 }
 
 @Composable
-fun ComposeClockBatteryLayout(config: WidgetConfig) {
+fun ComposeClockBatteryLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column {
             Text(
-                "6:15 am",
+                SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()),
                 color = Color(config.textColor),
                 fontSize = config.clockSizeSp.sp,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                "Fri, August 14",
+                SimpleDateFormat("EEE, MMMM d", Locale.getDefault()).format(Date()),
                 color = Color(config.textColor).copy(alpha = 0.7f),
                 fontSize = config.dateSizeSp.sp
             )
@@ -228,11 +237,11 @@ fun ComposeClockBatteryLayout(config: WidgetConfig) {
 
         Box(contentAlignment = Alignment.Center) {
             if (config.ringEnabled) {
-                ComposeBatteryRing(config, percentage = 83)
+                ComposeBatteryRing(config, percentage = battery.percentage ?: 0)
             }
             if (config.showPercentage) {
                 Text(
-                    "83%",
+                    battery.percentageText,
                     color = Color(config.textColor),
                     fontSize = config.percentageSizeSp.sp,
                     fontWeight = FontWeight.Bold
@@ -243,15 +252,15 @@ fun ComposeClockBatteryLayout(config: WidgetConfig) {
 }
 
 @Composable
-fun ComposeLargeCircularLayout(config: WidgetConfig) {
+fun ComposeLargeCircularLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Box(contentAlignment = Alignment.Center) {
         if (config.ringEnabled) {
-            ComposeBatteryRing(config, percentage = 83, scale = 2f)
+            ComposeBatteryRing(config, percentage = battery.percentage ?: 0, scale = 2f)
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (config.showPercentage) {
                 Text(
-                    "83%",
+                    battery.percentageText,
                     color = Color(config.textColor),
                     fontSize = (config.percentageSizeSp * 1.5f).sp,
                     fontWeight = FontWeight.Bold
@@ -259,7 +268,7 @@ fun ComposeLargeCircularLayout(config: WidgetConfig) {
             }
             if (config.showTemperature) {
                 Text(
-                    "34.2°C",
+                    battery.temperatureText,
                     color = Color(config.textColor).copy(alpha = 0.7f),
                     fontSize = config.temperatureSizeSp.sp
                 )
@@ -269,16 +278,16 @@ fun ComposeLargeCircularLayout(config: WidgetConfig) {
 }
 
 @Composable
-fun ComposeWideLayout(config: WidgetConfig) {
+fun ComposeWideLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (config.ringEnabled) {
-            ComposeBatteryRing(config, percentage = 85)
+            ComposeBatteryRing(config, percentage = battery.percentage ?: 0)
             Spacer(modifier = Modifier.width(config.elementSpacingDp.dp))
         }
         Column {
             if (config.showPercentage) {
                 Text(
-                    "85%",
+                    battery.percentageText,
                     color = Color(config.textColor),
                     fontSize = config.percentageSizeSp.sp,
                     fontWeight = FontWeight.Bold
@@ -286,7 +295,7 @@ fun ComposeWideLayout(config: WidgetConfig) {
             }
             if (config.showTemperature) {
                 Text(
-                    "34.2°C",
+                    battery.temperatureText,
                     color = Color(config.textColor).copy(alpha = 0.7f),
                     fontSize = config.temperatureSizeSp.sp
                 )
@@ -296,11 +305,11 @@ fun ComposeWideLayout(config: WidgetConfig) {
 }
 
 @Composable
-fun ComposeMinimalLayout(config: WidgetConfig) {
+fun ComposeMinimalLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (config.showPercentage) {
             Text(
-                "85%",
+                battery.percentageText,
                 color = Color(config.textColor),
                 fontSize = config.percentageSizeSp.sp,
                 fontWeight = FontWeight.Bold
@@ -313,7 +322,7 @@ fun ComposeMinimalLayout(config: WidgetConfig) {
         }
         if (config.showTemperature) {
             Text(
-                "34.2°C",
+                battery.temperatureText,
                 color = Color(config.textColor).copy(alpha = 0.7f),
                 fontSize = config.temperatureSizeSp.sp
             )
@@ -322,18 +331,18 @@ fun ComposeMinimalLayout(config: WidgetConfig) {
 }
 
 @Composable
-fun ComposeChargingDashboardLayout(config: WidgetConfig) {
+fun ComposeChargingDashboardLayout(config: WidgetConfig, battery: BatterySnapshot) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "83%",
+                battery.percentageText,
                 color = Color(config.textColor),
                 fontSize = config.percentageSizeSp.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.width(16.dp))
             Text(
-                "Charging",
+                battery.statusText,
                 color = Color(config.chargingColor),
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium
@@ -341,7 +350,7 @@ fun ComposeChargingDashboardLayout(config: WidgetConfig) {
         }
         Spacer(modifier = Modifier.height(8.dp))
         Text(
-            "Fast charging · 42 min until full",
+            battery.chargingLine,
             color = Color(config.textColor).copy(alpha = 0.7f),
             fontSize = 14.sp
         )

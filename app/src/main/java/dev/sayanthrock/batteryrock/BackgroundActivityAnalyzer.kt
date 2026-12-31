@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock
 
 import android.app.AppOpsManager
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -13,7 +14,11 @@ data class AppUsageInfo(
     val appName: String,
     val totalTimeInForeground: Long,
     val batteryImpact: BatteryImpact,
-    val icon: Drawable? = null
+    val icon: Drawable? = null,
+    /** Real last-used time from UsageStats, 0 when Android does not report it. */
+    val lastTimeUsed: Long = 0L,
+    /** Real foreground-open count in the queried window, from UsageEvents. */
+    val openedCount: Int = 0
 )
 
 enum class BatteryImpact(val label: String) {
@@ -45,6 +50,21 @@ object BackgroundActivityAnalyzer {
         val startTime = calendar.timeInMillis
 
         val usageStats = usageStatsManager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startTime, endTime)
+
+        // Count real foreground opens per package in the same window.
+        val openedCounts = mutableMapOf<String, Int>()
+        try {
+            val events = usageStatsManager.queryEvents(startTime, endTime)
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                if (event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND) {
+                    openedCounts[event.packageName] = (openedCounts[event.packageName] ?: 0) + 1
+                }
+            }
+        } catch (e: Exception) {
+            // Open counts stay 0 rather than being invented.
+        }
 
         val pm = context.packageManager
 
@@ -78,7 +98,9 @@ object BackgroundActivityAnalyzer {
                 appName = appName,
                 totalTimeInForeground = stats.totalTimeInForeground,
                 batteryImpact = impact,
-                icon = icon
+                icon = icon,
+                lastTimeUsed = stats.lastTimeUsed,
+                openedCount = openedCounts[packageName] ?: 0
             )
         }.sortedByDescending { it.totalTimeInForeground }
     }

@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock.widget
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.readBatterySnapshot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -27,6 +28,7 @@ class ChargingMonitorWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class ChargingMonitorWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val battery = readBatterySnapshot(context)
         provideContent {
             WidgetCard {
                 Column(
@@ -35,7 +37,7 @@ class ChargingMonitorWidget : GlanceAppWidget() {
                     horizontalAlignment = Alignment.Start
                 ) {
                     Text(
-                        text = "Charging",
+                        text = battery.statusText,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.AccentGreen, night = WidgetTheme.AccentGreen),
                             fontSize = 20.sp,
@@ -44,7 +46,7 @@ class ChargingMonitorWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Text(
-                        text = "62% → 100%", // Placeholder
+                        text = battery.percentageText,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText),
                             fontSize = 28.sp,
@@ -53,7 +55,7 @@ class ChargingMonitorWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Text(
-                        text = "18.6 W · Fast charging", // Placeholder
+                        text = "${battery.wattageText} · ${battery.voltageText} · ${battery.currentText}",
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 16.sp,
@@ -62,7 +64,7 @@ class ChargingMonitorWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Text(
-                        text = "Started at 21:34", // Placeholder
+                        text = "Temperature ${battery.temperatureText}",
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.MutedText, night = WidgetTheme.MutedText),
                             fontSize = 14.sp
@@ -70,7 +72,7 @@ class ChargingMonitorWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(4.dp))
                     Text(
-                        text = "Elapsed 38 min · ~46 min remaining", // Placeholder
+                        text = battery.chargingLine,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 14.sp

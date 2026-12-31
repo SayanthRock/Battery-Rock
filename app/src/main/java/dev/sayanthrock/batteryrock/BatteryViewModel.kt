@@ -138,20 +138,21 @@ private fun Intent.toBatteryUiState(context: Context): BatteryUiState {
 
     val isCharging = statusCode == BatteryManager.BATTERY_STATUS_CHARGING || statusCode == BatteryManager.BATTERY_STATUS_FULL
 
-    // Basic calculation for time remaining/time to full based on current wattage/drain (highly simplified)
-    // Assume 4000mAh typical capacity for simple math if unknown
+    // Capacity is estimated only when Android exposes the remaining
+    // charge counter. When it does not, capacity stays unknown and
+    // time estimates are not shown instead of assuming a capacity.
     val capacityPercent = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
     val chargeCounterUaH = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
-    val totalCapacityMah = if (chargeCounterUaH > 0 && capacityPercent > 0) {
+    val totalCapacityMah: Float? = if (chargeCounterUaH > 0 && capacityPercent > 0) {
         (chargeCounterUaH / 1000f) * (100f / capacityPercent)
     } else {
-        5000f // fallback assumed
+        null
     }
 
     var timeToFull = "Unknown"
     var timeToEmpty = "Unknown"
 
-    if (currentMa != 0f) {
+    if (currentMa != 0f && totalCapacityMah != null) {
         if (isCharging && percentage < 100) {
             val remainingMah = totalCapacityMah * ((100 - percentage) / 100f)
             val hours = remainingMah / Math.abs(currentMa)
@@ -169,13 +170,9 @@ private fun Intent.toBatteryUiState(context: Context): BatteryUiState {
         }
     }
 
-    var percentageDecimal = percentage.toFloat()
-    if (chargeCounterUaH > 0 && totalCapacityMah > 0) {
-        val estimatedPercentage = ((chargeCounterUaH / 1000f) / totalCapacityMah) * 100f
-        if (estimatedPercentage in 0f..100f) {
-            percentageDecimal = estimatedPercentage
-        }
-    }
+    // Android reports the level as a whole percent here, so no
+    // decimal precision is invented.
+    val percentageDecimal = percentage.toFloat()
 
     return BatteryUiState(
         percentage = percentage,
@@ -194,7 +191,7 @@ private fun Intent.toBatteryUiState(context: Context): BatteryUiState {
         isCharging = isCharging,
         timeToFullStr = timeToFull,
         timeToEmptyStr = timeToEmpty,
-        maxCapacity = "${totalCapacityMah.roundToInt()} mAh"
+        maxCapacity = totalCapacityMah?.let { "≈${it.roundToInt()} mAh (est.)" } ?: "Unknown"
     )
 }
 
