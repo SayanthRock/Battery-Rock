@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock.widget
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.readBatterySnapshot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -26,6 +27,7 @@ class BatteryHealthWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class BatteryHealthWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val battery = readBatterySnapshot(context)
         provideContent {
             WidgetCard {
                 Column(
@@ -43,7 +45,7 @@ class BatteryHealthWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(8.dp))
                     Text(
-                        text = "94%", // Placeholder
+                        text = battery.percentageText,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText),
                             fontSize = 32.sp,
@@ -52,7 +54,7 @@ class BatteryHealthWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(4.dp))
                     Text(
-                        text = "Good", // Placeholder
+                        text = battery.healthText,
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.AccentGreen, night = WidgetTheme.AccentGreen),
                             fontSize = 18.sp,
@@ -61,7 +63,7 @@ class BatteryHealthWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(12.dp))
                     Text(
-                        text = "Temperature 30°C", // Placeholder
+                        text = "Temperature ${battery.temperatureText}",
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 14.sp
@@ -69,7 +71,7 @@ class BatteryHealthWidget : GlanceAppWidget() {
                     )
                     Spacer(modifier = GlanceModifier.height(4.dp))
                     Text(
-                        text = "Cycles 327", // Placeholder
+                        text = battery.cycleCount?.let { "Cycles $it" } ?: "Cycles Unknown",
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 14.sp

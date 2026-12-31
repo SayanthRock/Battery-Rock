@@ -7,6 +7,11 @@ import android.graphics.RectF
 
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.BatterySnapshot
+import dev.sayanthrock.batteryrock.readBatterySnapshot
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -40,6 +45,7 @@ class CustomizableBatteryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val appWidgetId = (id as? androidx.glance.appwidget.AppWidgetId)?.appWidgetId ?: 0
         val config = WidgetConfigStore.getConfig(context, appWidgetId)
+        val battery = readBatterySnapshot(context)
 
         provideContent {
             val size = LocalSize.current
@@ -50,12 +56,12 @@ class CustomizableBatteryWidget : GlanceAppWidget() {
                     contentAlignment = getAlignment(config)
                 ) {
                     when (config.preset) {
-                        LayoutPreset.COMPACT -> CompactLayout(config, size)
-                        LayoutPreset.CLOCK_BATTERY -> ClockBatteryLayout(config, size)
-                        LayoutPreset.LARGE_CIRCULAR -> LargeCircularLayout(config, size)
-                        LayoutPreset.WIDE -> WideLayout(config, size)
-                        LayoutPreset.MINIMAL -> MinimalLayout(config, size)
-                        LayoutPreset.CHARGING_DASHBOARD -> ChargingDashboardLayout(config, size)
+                        LayoutPreset.COMPACT -> CompactLayout(config, size, battery)
+                        LayoutPreset.CLOCK_BATTERY -> ClockBatteryLayout(config, size, battery)
+                        LayoutPreset.LARGE_CIRCULAR -> LargeCircularLayout(config, size, battery)
+                        LayoutPreset.WIDE -> WideLayout(config, size, battery)
+                        LayoutPreset.MINIMAL -> MinimalLayout(config, size, battery)
+                        LayoutPreset.CHARGING_DASHBOARD -> ChargingDashboardLayout(config, size, battery)
                     }
                 }
             }
@@ -83,8 +89,8 @@ class CustomizableBatteryWidget : GlanceAppWidget() {
 
 
 @androidx.compose.runtime.Composable
-fun CompactLayout(config: WidgetConfig, size: DpSize) {
-    val bitmap = BatteryRingGenerator.generateRingBitmap(config, 85) // placeholder percentage
+fun CompactLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
+    val bitmap = BatteryRingGenerator.generateRingBitmap(config, battery.percentage ?: 0)
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (config.ringEnabled) {
             Image(
@@ -96,7 +102,7 @@ fun CompactLayout(config: WidgetConfig, size: DpSize) {
         }
         if (config.showPercentage) {
             Text(
-                text = "85%",
+                text = battery.percentageText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                     fontSize = config.percentageSizeSp.sp,
@@ -106,7 +112,7 @@ fun CompactLayout(config: WidgetConfig, size: DpSize) {
         }
         if (config.showTemperature) {
             Text(
-                text = "34.2°C",
+                text = battery.temperatureText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                     fontSize = config.temperatureSizeSp.sp
@@ -117,11 +123,11 @@ fun CompactLayout(config: WidgetConfig, size: DpSize) {
 }
 
 @androidx.compose.runtime.Composable
-fun ClockBatteryLayout(config: WidgetConfig, size: DpSize) {
+fun ClockBatteryLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column {
             Text(
-                text = "6:15 am",
+                text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date()),
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                     fontSize = config.clockSizeSp.sp,
@@ -129,7 +135,7 @@ fun ClockBatteryLayout(config: WidgetConfig, size: DpSize) {
                 )
             )
             Text(
-                text = "Fri, August 14",
+                text = SimpleDateFormat("EEE, MMMM d", Locale.getDefault()).format(Date()),
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                     fontSize = config.dateSizeSp.sp
@@ -138,7 +144,7 @@ fun ClockBatteryLayout(config: WidgetConfig, size: DpSize) {
         }
         Spacer(modifier = GlanceModifier.width(16.dp))
 
-        val bitmap = BatteryRingGenerator.generateRingBitmap(config, 83)
+        val bitmap = BatteryRingGenerator.generateRingBitmap(config, battery.percentage ?: 0)
         Box(contentAlignment = Alignment.Center) {
             if (config.ringEnabled) {
                 Image(
@@ -149,7 +155,7 @@ fun ClockBatteryLayout(config: WidgetConfig, size: DpSize) {
             }
             if (config.showPercentage) {
                 Text(
-                    text = "83%",
+                    text = battery.percentageText,
                     style = TextStyle(
                         color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                         fontSize = config.percentageSizeSp.sp,
@@ -162,8 +168,8 @@ fun ClockBatteryLayout(config: WidgetConfig, size: DpSize) {
 }
 
 @androidx.compose.runtime.Composable
-fun LargeCircularLayout(config: WidgetConfig, size: DpSize) {
-    val bitmap = BatteryRingGenerator.generateRingBitmap(config, 83)
+fun LargeCircularLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
+    val bitmap = BatteryRingGenerator.generateRingBitmap(config, battery.percentage ?: 0)
     Box(contentAlignment = Alignment.Center) {
         if (config.ringEnabled) {
             Image(
@@ -175,7 +181,7 @@ fun LargeCircularLayout(config: WidgetConfig, size: DpSize) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (config.showPercentage) {
                 Text(
-                    text = "83%",
+                    text = battery.percentageText,
                     style = TextStyle(
                         color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                         fontSize = (config.percentageSizeSp * 1.5f).sp,
@@ -185,7 +191,7 @@ fun LargeCircularLayout(config: WidgetConfig, size: DpSize) {
             }
             if (config.showTemperature) {
                 Text(
-                    text = "34.2°C",
+                    text = battery.temperatureText,
                     style = TextStyle(
                         color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                         fontSize = config.temperatureSizeSp.sp
@@ -197,9 +203,9 @@ fun LargeCircularLayout(config: WidgetConfig, size: DpSize) {
 }
 
 @androidx.compose.runtime.Composable
-fun WideLayout(config: WidgetConfig, size: DpSize) {
+fun WideLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val bitmap = BatteryRingGenerator.generateRingBitmap(config, 85)
+        val bitmap = BatteryRingGenerator.generateRingBitmap(config, battery.percentage ?: 0)
         if (config.ringEnabled) {
             Image(
                 provider = ImageProvider(bitmap),
@@ -211,7 +217,7 @@ fun WideLayout(config: WidgetConfig, size: DpSize) {
         Column {
             if (config.showPercentage) {
                 Text(
-                    text = "85%",
+                    text = battery.percentageText,
                     style = TextStyle(
                         color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                         fontSize = config.percentageSizeSp.sp,
@@ -221,7 +227,7 @@ fun WideLayout(config: WidgetConfig, size: DpSize) {
             }
             if (config.showTemperature) {
                 Text(
-                    text = "34.2°C",
+                    text = battery.temperatureText,
                     style = TextStyle(
                         color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                         fontSize = config.temperatureSizeSp.sp
@@ -233,11 +239,11 @@ fun WideLayout(config: WidgetConfig, size: DpSize) {
 }
 
 @androidx.compose.runtime.Composable
-fun MinimalLayout(config: WidgetConfig, size: DpSize) {
+fun MinimalLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (config.showPercentage) {
             Text(
-                text = "85%",
+                text = battery.percentageText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                     fontSize = config.percentageSizeSp.sp,
@@ -252,7 +258,7 @@ fun MinimalLayout(config: WidgetConfig, size: DpSize) {
         }
         if (config.showTemperature) {
             Text(
-                text = "34.2°C",
+                text = battery.temperatureText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                     fontSize = config.temperatureSizeSp.sp
@@ -263,11 +269,11 @@ fun MinimalLayout(config: WidgetConfig, size: DpSize) {
 }
 
 @androidx.compose.runtime.Composable
-fun ChargingDashboardLayout(config: WidgetConfig, size: DpSize) {
+fun ChargingDashboardLayout(config: WidgetConfig, size: DpSize, battery: BatterySnapshot) {
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "83%",
+                text = battery.percentageText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.textColor), night = Color(config.textColor)),
                     fontSize = config.percentageSizeSp.sp,
@@ -276,7 +282,7 @@ fun ChargingDashboardLayout(config: WidgetConfig, size: DpSize) {
             )
             Spacer(modifier = GlanceModifier.width(16.dp))
             Text(
-                text = "Charging",
+                text = battery.statusText,
                 style = TextStyle(
                     color = ColorProvider(day = Color(config.chargingColor), night = Color(config.chargingColor)),
                     fontSize = 16.sp,
@@ -286,7 +292,7 @@ fun ChargingDashboardLayout(config: WidgetConfig, size: DpSize) {
         }
         Spacer(modifier = GlanceModifier.height(8.dp))
         Text(
-            text = "Fast charging · 42 min until full",
+            text = battery.chargingLine,
             style = TextStyle(
                 color = ColorProvider(day = Color(config.textColor).copy(alpha = 0.7f), night = Color(config.textColor).copy(alpha = 0.7f)),
                 fontSize = 14.sp

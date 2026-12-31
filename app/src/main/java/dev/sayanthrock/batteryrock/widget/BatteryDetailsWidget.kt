@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock.widget
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.readBatterySnapshot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -27,6 +28,7 @@ class BatteryDetailsWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class BatteryDetailsWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val battery = readBatterySnapshot(context)
         provideContent {
             WidgetCard {
                 Column(
@@ -39,7 +41,7 @@ class BatteryDetailsWidget : GlanceAppWidget() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "78%", // Placeholder
+                            text = battery.percentageText,
                             style = TextStyle(
                                 color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText),
                                 fontSize = 32.sp,
@@ -48,7 +50,7 @@ class BatteryDetailsWidget : GlanceAppWidget() {
                         )
                         Spacer(modifier = GlanceModifier.defaultWeight())
                         Text(
-                            text = "31°C", // Placeholder
+                            text = battery.temperatureText,
                             style = TextStyle(
                                 color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                                 fontSize = 24.sp,
@@ -58,7 +60,7 @@ class BatteryDetailsWidget : GlanceAppWidget() {
                     }
                     Spacer(modifier = GlanceModifier.height(12.dp))
                     Text(
-                        text = "4.42 V · 2.8 A · 12.4 W",
+                        text = "${battery.voltageText} · ${battery.currentText} · ${battery.wattageText}",
                         style = TextStyle(
                             color = ColorProvider(day = WidgetTheme.SecondaryText, night = WidgetTheme.SecondaryText),
                             fontSize = 14.sp

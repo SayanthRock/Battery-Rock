@@ -1,6 +1,8 @@
 package dev.sayanthrock.batteryrock
 
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.net.Uri
@@ -100,12 +102,6 @@ fun BatteryRockApp() {
 
     val context = LocalContext.current
 
-    // Start foreground service if not already running
-    LaunchedEffect(Unit) {
-        val serviceIntent = Intent(context, BatteryMonitorService::class.java)
-        context.startService(serviceIntent) // Requires proper foreground starting logic depending on SDK, handled in activity or here via startForegroundService
-    }
-
     DisposableEffect(context) {
         viewModel.start(context)
         onDispose { viewModel.stop(context) }
@@ -189,7 +185,7 @@ fun BatteryRing(state: BatteryUiState) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
-                    text = String.format(Locale.US, "%.2f", state.percentageDecimal),
+                    text = state.percentage.toString(),
                     color = PrimaryText,
                     fontSize = 56.sp,
                     fontWeight = FontWeight.Bold
@@ -230,25 +226,55 @@ fun BatteryRing(state: BatteryUiState) {
 
 @Composable
 fun MonitoringButton() {
+    val context = LocalContext.current
+    val prefs = remember {
+        context.getSharedPreferences("battery_rock", Context.MODE_PRIVATE)
+    }
+    var monitoringOn by remember {
+        mutableStateOf(prefs.getBoolean("monitoring_enabled", false))
+    }
+
+    // If the user left monitoring on, make sure the service is running.
+    LaunchedEffect(monitoringOn) {
+        if (monitoringOn) startMonitoringService(context)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(64.dp)
             .background(AccentCyan, RoundedCornerShape(16.dp))
-            .clickable { /* Toggle Monitoring */ },
+            .clickable {
+                val turnOn = !monitoringOn
+                monitoringOn = turnOn
+                prefs.edit().putBoolean("monitoring_enabled", turnOn).apply()
+                if (turnOn) {
+                    startMonitoringService(context)
+                } else {
+                    context.stopService(Intent(context, BatteryMonitorService::class.java))
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // A simple plug/monitoring icon
             Text(text = "⚡", fontSize = 18.sp, color = Color(0xFF131511))
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Turn on monitoring",
+                text = if (monitoringOn) "Turn off monitoring" else "Turn on monitoring",
                 color = Color(0xFF131511),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
         }
+    }
+}
+
+private fun startMonitoringService(context: Context) {
+    val serviceIntent = Intent(context, BatteryMonitorService::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        context.startForegroundService(serviceIntent)
+    } else {
+        context.startService(serviceIntent)
     }
 }
 
@@ -524,8 +550,6 @@ fun AppActivityItem(app: AppUsageInfo, totalForegroundTime: Long, navController:
     val percentage = (app.totalTimeInForeground.toFloat() / totalForegroundTime.toFloat()) * 100f
     val percentageString = String.format("%.1f%%", percentage)
 
-    val estimatedMah = (percentage * 12).toInt() // Rough heuristic for visual consistency
-
     Card(
         modifier = Modifier.fillMaxWidth().clickable { navController.navigate("app_details/${app.packageName}") },
         shape = RoundedCornerShape(24.dp),
@@ -576,7 +600,7 @@ fun AppActivityItem(app: AppUsageInfo, totalForegroundTime: Long, navController:
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "≈$estimatedMah mAh",
+                    text = percentageString,
                     color = AccentCyan,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold
@@ -642,6 +666,7 @@ fun AppDetailsScreen(navController: NavController, packageName: String) {
     val pm = context.packageManager
 
     var appInfo by remember { mutableStateOf<AppUsageInfo?>(null) }
+    var totalForegroundTime by remember { mutableStateOf(0L) }
     var installedDate by remember { mutableStateOf("") }
     var updatedDate by remember { mutableStateOf("") }
 
@@ -651,6 +676,7 @@ fun AppDetailsScreen(navController: NavController, packageName: String) {
         // Find usage stats
         val usageStats = BackgroundActivityAnalyzer.getBackgroundActivity(context)
         appInfo = usageStats.find { it.packageName == packageName }
+        totalForegroundTime = usageStats.sumOf { it.totalTimeInForeground }
 
         // Get install/update dates
         try {
@@ -761,28 +787,43 @@ fun AppDetailsScreen(navController: NavController, packageName: String) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
                                 Text("SHARE OF SCREEN TIME", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("12.5%", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold) // Mock
+                                val sharePercent = if (totalForegroundTime > 0 && appInfo != null) {
+                                    (appInfo!!.totalTimeInForeground.toFloat() / totalForegroundTime.toFloat()) * 100f
+                                } else null
+                                Text(
+                                    sharePercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "Unknown",
+                                    color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Text("EST. BATTERY", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("BATTERY USE", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("≈214 mAh", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold) // Mock
+                                Text("Not provided", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                                Text("OPENED", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                Text("OPENED (24H)", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("42 times", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold) // Mock
+                                Text(appInfo?.let { "${it.openedCount} times" } ?: "Unknown", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                             Text("LAST USED", color = MutedText, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("10 minutes ago", color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold) // Mock
+                            val lastUsedText = appInfo?.lastTimeUsed?.takeIf { it > 0 }?.let { lastUsed ->
+                                val diffMinutes = ((System.currentTimeMillis() - lastUsed) / 60000L).coerceAtLeast(0L)
+                                when {
+                                    diffMinutes < 1L -> "Just now"
+                                    diffMinutes < 60L -> "$diffMinutes minutes ago"
+                                    diffMinutes < 24L * 60L -> "${diffMinutes / 60L} hours ago"
+                                    else -> SimpleDateFormat("MMM dd, yyyy", Locale.getDefault()).format(Date(lastUsed))
+                                }
+                            } ?: "Unknown"
+                            Text(lastUsedText, color = PrimaryText, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                         Text(
-                            "Battery use is estimated from this app's share of screen time and the battery drained today.",
+                            "Android does not provide per-app battery use in mAh, so it is not shown. Screen time, share, opens and last used above are real usage data from the last 24 hours.",
                             color = SecondaryText,
                             fontSize = 12.sp,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,

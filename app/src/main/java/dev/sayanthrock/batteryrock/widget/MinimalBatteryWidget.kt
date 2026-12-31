@@ -1,6 +1,7 @@
 package dev.sayanthrock.batteryrock.widget
 
 import android.content.Context
+import dev.sayanthrock.batteryrock.readBatterySnapshot
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -32,6 +33,7 @@ class MinimalBatteryWidgetReceiver : GlanceAppWidgetReceiver() {
 
 class MinimalBatteryWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val battery = readBatterySnapshot(context)
         provideContent {
             WidgetCard {
                 Column(
@@ -45,7 +47,7 @@ class MinimalBatteryWidget : GlanceAppWidget() {
                         horizontalAlignment = Alignment.Start
                     ) {
                         Text(
-                            text = "78%", // Placeholder
+                            text = battery.percentageText,
                             style = TextStyle(
                                 color = ColorProvider(day = WidgetTheme.PrimaryText, night = WidgetTheme.PrimaryText),
                                 fontSize = 24.sp,
@@ -55,12 +57,12 @@ class MinimalBatteryWidget : GlanceAppWidget() {
                         Spacer(modifier = GlanceModifier.width(8.dp))
                         Image(
                             provider = ImageProvider(R.drawable.ic_stat_bolt),
-                            contentDescription = "Charging",
+                            contentDescription = battery.statusText,
                             modifier = GlanceModifier.size(16.dp)
                         )
                     }
                     Spacer(modifier = GlanceModifier.height(8.dp))
-                    LinearProgressBar(percentage = 78, isCharging = true)
+                    LinearProgressBar(percentage = battery.percentage ?: 0, isCharging = battery.isCharging)
                 }
             }
         }
