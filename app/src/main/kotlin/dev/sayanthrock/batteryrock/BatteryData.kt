@@ -158,7 +158,22 @@ data class BatterySnapshot(
         }
 
     companion object {
-        fun read(context: Context): BatterySnapshot {
+        fun read(context: Context): BatterySnapshot =
+            runCatching { readInternal(context) }
+                .onFailure { CrashLog.record(context, "BatterySnapshot.read", it) }
+                .getOrElse {
+                    BatterySnapshot(
+                        levelPercent = null,
+                        status = BatteryManager.BATTERY_STATUS_UNKNOWN,
+                        health = BatteryManager.BATTERY_HEALTH_UNKNOWN,
+                        plugged = 0, temperatureC = null, voltageV = null,
+                        currentMa = null, chargeCounterMah = null,
+                        cycleCount = null, chargeTimeRemainingMs = null,
+                        technology = null, present = false
+                    )
+                }
+
+        private fun readInternal(context: Context): BatterySnapshot {
             val manager = context.getSystemService(BatteryManager::class.java)
             val intent: Intent? = context.registerReceiver(
                 null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -314,12 +329,12 @@ data class BatterySnapshot(
             // of counter movement, then it is smoothed and kept 3 min.
             val sp = context.getSharedPreferences("battery_rock", Context.MODE_PRIVATE)
             val nowMs = System.currentTimeMillis()
-            var derivedMa: Float? = sp.getFloat("cc_derived_ma", 0f)
-                .takeIf { it != 0f && nowMs - sp.getLong("cc_derived_time", 0L) < 180_000L }
+            var derivedMa: Float? = runCatching { sp.getFloat("cc_derived_ma", 0f) }.getOrDefault(0f)
+                .takeIf { it != 0f && nowMs - runCatching { sp.getLong("cc_derived_time", 0L) }.getOrDefault(0L) < 180_000L }
             if (chargeCounterUah != null) {
-                val anchorUah = sp.getLong("cc_anchor_uah", 0L)
-                val anchorTime = sp.getLong("cc_anchor_time", 0L)
-                val anchorPlugged = sp.getInt("cc_anchor_plugged", -1)
+                val anchorUah = runCatching { sp.getLong("cc_anchor_uah", 0L) }.getOrDefault(0L)
+                val anchorTime = runCatching { sp.getLong("cc_anchor_time", 0L) }.getOrDefault(0L)
+                val anchorPlugged = runCatching { sp.getInt("cc_anchor_plugged", -1) }.getOrDefault(-1)
                 val dt = nowMs - anchorTime
                 when {
                     anchorUah <= 0L || anchorPlugged != pluggedVal || dt > 900_000L ->
@@ -351,8 +366,8 @@ data class BatterySnapshot(
                 }
             } else if (levelPercent != null && designMah != null && designMah > 0) {
                 // No counter: derive from level % movement (coarse).
-                val anchorLevel = sp.getInt("lvl_anchor_level", -1)
-                val anchorTime = sp.getLong("lvl_anchor_time", 0L)
+                val anchorLevel = runCatching { sp.getInt("lvl_anchor_level", -1) }.getOrDefault(-1)
+                val anchorTime = runCatching { sp.getLong("lvl_anchor_time", 0L) }.getOrDefault(0L)
                 val dt = nowMs - anchorTime
                 if (anchorLevel < 0 || dt > 3_600_000L) {
                     sp.edit().putInt("lvl_anchor_level", levelPercent)
@@ -396,7 +411,7 @@ data class BatterySnapshot(
             // Learn mAh-per-percent from counter movement across level
             // changes; precise = level + counter fraction in that band,
             // so it always reads like 78.43% when the system says 78%.
-            var mahPerPercent = sp.getFloat("mah_per_percent", 0f)
+            var mahPerPercent = runCatching { sp.getFloat("mah_per_percent", 0f) }.getOrDefault(0f)
                 .takeIf { it in 10f..120f }
                 ?: designMah?.let { it * 0.93f / 100f }
                 ?: chargeCounterMahValue?.takeIf { (levelPercent ?: 0) > 0 }
@@ -405,9 +420,9 @@ data class BatterySnapshot(
             var preciseSource: String? = null
             if (chargeCounterUah != null && levelPercent != null) {
                 // Learn calibration over >=2% spans.
-                val learnLevel = sp.getInt("learn_anchor_level", -1)
-                val learnUah = sp.getLong("learn_anchor_uah", 0L)
-                val learnTime = sp.getLong("learn_anchor_time", 0L)
+                val learnLevel = runCatching { sp.getInt("learn_anchor_level", -1) }.getOrDefault(-1)
+                val learnUah = runCatching { sp.getLong("learn_anchor_uah", 0L) }.getOrDefault(0L)
+                val learnTime = runCatching { sp.getLong("learn_anchor_time", 0L) }.getOrDefault(0L)
                 if (learnLevel < 0 || learnUah <= 0L ||
                     nowMs - learnTime > 43_200_000L) {
                     sp.edit().putInt("learn_anchor_level", levelPercent)
@@ -433,8 +448,8 @@ data class BatterySnapshot(
                 }
                 val mpp = mahPerPercent
                 if (mpp != null && mpp > 0f) {
-                    val boundaryLevel = sp.getInt("precise_boundary_level", -1)
-                    var boundaryUah = sp.getLong("precise_boundary_uah", 0L)
+                    val boundaryLevel = runCatching { sp.getInt("precise_boundary_level", -1) }.getOrDefault(-1)
+                    var boundaryUah = runCatching { sp.getLong("precise_boundary_uah", 0L) }.getOrDefault(0L)
                     val rawFraction = if (boundaryUah > 0L)
                         (chargeCounterUah - boundaryUah) / 1000f / mpp else -99f
                     // A stale boundary from an earlier session/charge can
@@ -473,9 +488,9 @@ data class BatterySnapshot(
                     }
                     // Learn mAh-per-percent from real level crossings:
                     // counter delta between successive integer levels.
-                    val crossLevel = sp.getInt("precise_cross_level", -1)
-                    val crossUah = sp.getLong("precise_cross_uah", 0L)
-                    val crossTime = sp.getLong("precise_cross_time", 0L)
+                    val crossLevel = runCatching { sp.getInt("precise_cross_level", -1) }.getOrDefault(-1)
+                    val crossUah = runCatching { sp.getLong("precise_cross_uah", 0L) }.getOrDefault(0L)
+                    val crossTime = runCatching { sp.getLong("precise_cross_time", 0L) }.getOrDefault(0L)
                     if (crossLevel >= 0 && crossUah > 0L &&
                         levelPercent != crossLevel &&
                         abs(levelPercent - crossLevel) in 1..3 &&

@@ -17,6 +17,10 @@ import kotlin.math.sin
  *  broadcast ban), so it works even when the app is closed. */
 class PowerReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        CrashLog.guard(context, "PowerReceiver") { onReceiveInternal(context, intent) }
+    }
+
+    private fun onReceiveInternal(context: Context, intent: Intent) {
         val prefs = Prefs(context)
         when (intent.action) {
             Intent.ACTION_POWER_CONNECTED -> {
@@ -91,7 +95,7 @@ object VoiceAlert {
         val volume = prefs.soundVolume.coerceIn(0, 100) / 100f
         val appContext = context.applicationContext
         var tts: android.speech.tts.TextToSpeech? = null
-        tts = android.speech.tts.TextToSpeech(appContext) { status ->
+        tts = runCatching { android.speech.tts.TextToSpeech(appContext) { status ->
             if (status != android.speech.tts.TextToSpeech.SUCCESS) {
                 runCatching { tts?.shutdown() }
                 return@TextToSpeech
@@ -118,7 +122,7 @@ object VoiceAlert {
                 }
                 tts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, params, "battery-rock-voice")
             }.onFailure { runCatching { tts?.shutdown() } }
-        }
+        } }.onFailure { CrashLog.record(context, "VoiceAlert.tts", it) }.getOrNull()
     }
 }
 

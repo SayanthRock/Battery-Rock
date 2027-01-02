@@ -107,7 +107,10 @@ class ChargingActivity : ComponentActivity() {
                     val filter = IntentFilter(Intent.ACTION_BATTERY_CHANGED).apply {
                         addAction(Intent.ACTION_POWER_DISCONNECTED)
                     }
-                    context.registerReceiver(receiver, filter)
+                    androidx.core.content.ContextCompat.registerReceiver(
+                        context, receiver, filter,
+                        androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+                    )
                     onDispose { runCatching { context.unregisterReceiver(receiver) } }
                 }
                 val prefs = remember { Prefs(context) }

@@ -32,17 +32,19 @@ import android.widget.RemoteViews
  *  bitmaps so colour, transparency and corner radius visibly change. */
 class BatteryWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, m: AppWidgetManager, ids: IntArray) {
-        ids.forEach { updateWidget(context, m, it) }
+        val pending = goAsync()
+        updateAll(context, pending)
     }
     override fun onAppWidgetOptionsChanged(
         context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle
     ) {
         // Resized on the home screen: redraw at the new size.
-        updateWidget(context, manager, id)
+        val pending = goAsync()
+        updateAll(context, pending)
     }
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action == ACTION_REFRESH) updateAll(context)
+        if (intent.action == ACTION_REFRESH) updateAll(context, goAsync())
         if (intent.action == ACTION_FRAME) {
             val prefs = Prefs(context)
             val count = prefs.widgetVideoFrames
@@ -55,7 +57,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             if ((prefs.widgetVideoEnabled && count > 0) ||
                 prefs.widgetAnimStyle != "None"
             ) {
-                updateAll(context)
+                updateAll(context, goAsync())
             }
         }
     }
@@ -91,16 +93,58 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             ).size
         }.getOrDefault(0)
 
-        fun updateAll(context: Context) {
+        private val updateExecutor =
+            java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+                Thread(r, "battery-widget-update").apply { isDaemon = true }
+            }
+        private val updateRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val updateAgain = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /**
+         * Coalesced background update. The old code decoded the user's
+         * original full-size photo and built up to 1200x900 bitmaps on
+         * the main thread for every animation frame, then broadcast an
+         * extra APPWIDGET_UPDATE that repeated the same work. On a
+         * real phone that is an OOM / binder-too-large / ANR crash in
+         * the background ("keeps stopping"). Now: one worker, sampled
+         * decode, capped bitmaps, no duplicate broadcast.
+         */
+        fun updateAll(
+            context: Context,
+            pending: android.content.BroadcastReceiver.PendingResult? = null
+        ) {
+            val appContext = context.applicationContext
+            if (!updateRunning.compareAndSet(false, true)) {
+                updateAgain.set(true)
+                runCatching { pending?.finish() }
+                return
+            }
+            updateExecutor.execute {
+                try {
+                    do {
+                        updateAgain.set(false)
+                        CrashLog.guard(appContext, "widget.updateAll") {
+                            updateAllNow(appContext)
+                        }
+                    } while (updateAgain.get())
+                } finally {
+                    updateRunning.set(false)
+                    runCatching { pending?.finish() }
+                }
+            }
+        }
+
+        private fun updateAllNow(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
             val ids = manager.getAppWidgetIds(
                 ComponentName(context, BatteryWidgetProvider::class.java)
             )
-            ids.forEach { updateWidget(context, manager, it) }
+            ids.forEach { id ->
+                CrashLog.guard(context, "widget.updateWidget") {
+                    updateWidget(context, manager, id)
+                }
+            }
             val prefs = Prefs(context)
-            // Widget animation frames. Battery-aware: non-wakeup alarm
-            // (never wakes the phone), pauses with the screen off, with
-            // reduced motion, and optionally runs only while charging.
             val animating = ids.isNotEmpty() && prefs.widgetAnimStyle != "None" &&
                 !prefs.lockReducedMotion && animatorScaleOn(context) &&
                 screenOn(context) &&
@@ -110,9 +154,9 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                     (prefs.widgetVideoLoop || prefs.widgetVideoFrame < prefs.widgetVideoFrames - 1))
             ) {
                 val interval = if (animating) when (prefs.widgetAnimSpeed) {
-                    "Slow" -> 1200L; "Fast" -> 400L; else -> 700L
+                    "Slow" -> 1200L; "Fast" -> 700L; else -> 900L
                 } else when (prefs.widgetVideoSpeed) {
-                    "0.5x" -> 1600L; "2x" -> 400L; else -> 800L
+                    "0.5x" -> 1600L; "2x" -> 700L; else -> 1000L
                 }
                 runCatching {
                     val alarm = context.getSystemService(AlarmManager::class.java)
@@ -125,16 +169,25 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                         SystemClock.elapsedRealtime() + interval, pending)
                 }
             }
-            // Also broadcast, so launchers that cache RemoteViews refresh.
-            if (ids.isNotEmpty()) {
-                runCatching {
-                    context.sendBroadcast(
-                        Intent(context, BatteryWidgetProvider::class.java)
-                            .setAction(AppWidgetManager.ACTION_APPWIDGET_UPDATE)
-                            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
-                    )
-                }
-            }
+        }
+
+        /** Decode only as many pixels as the widget can show. */
+        private fun decodeSampled(file: File, maxDim: Int): Bitmap? {
+            if (!file.exists() || file.length() == 0L) return null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= maxDim &&
+                bounds.outHeight / (sample * 2) >= maxDim / 2
+            ) sample *= 2
+            while (bounds.outWidth / sample > maxDim * 2 ||
+                bounds.outHeight / sample > maxDim * 2
+            ) sample *= 2
+            return BitmapFactory.decodeFile(
+                file.absolutePath,
+                BitmapFactory.Options().apply { inSampleSize = sample }
+            )
         }
 
         fun bgImageFile(context: Context): File =
@@ -169,7 +222,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
             zoomPercent: Int = 100, offsetXPercent: Int = 0, offsetYPercent: Int = 0,
             outW: Int = 600, outH: Int = 400
         ): Bitmap {
-            val w = outW.coerceIn(200, 1200); val h = outH.coerceIn(150, 900)
+            val w = outW.coerceIn(200, 640); val h = outH.coerceIn(150, 480)
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val r = cornerDp * ctx.resources.displayMetrics.density * 2f
@@ -180,8 +233,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                     val file = if (prefs2.widgetVideoEnabled && prefs2.widgetVideoFrames > 0)
                         frameFile(ctx, prefs2.widgetVideoFrame.coerceIn(0, prefs2.widgetVideoFrames - 1))
                     else bgImageFile(ctx)
-                    if (file.exists()) BitmapFactory.decodeFile(file.absolutePath)
-                    else null
+                    decodeSampled(file, 800)
                 }.getOrNull()
             } else null
             val preset = presetColors(prefs2.widgetDesignPreset)
@@ -262,7 +314,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
         }
 
         private fun ringBitmap(level: Int, fg: Int): Bitmap {
-            val size = 216
+            val size = 192
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val stroke = 26f
@@ -282,10 +334,10 @@ class BatteryWidgetProvider : AppWidgetProvider() {
 
         private fun iconBitmap(context: Context, level: Int, fg: Int, prefs: Prefs): Bitmap {
             if (prefs.widgetIconPhoto && iconPhotoFile(context).exists()) {
-                val size = 216
+                val size = 192
                 val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
-                val img = BitmapFactory.decodeFile(iconPhotoFile(context).absolutePath)
+                val img = decodeSampled(iconPhotoFile(context), 256)
                 if (img != null) {
                     val scale = maxOf(size.toFloat() / img.width, size.toFloat() / img.height) *
                         (prefs.widgetIconZoom.coerceIn(100, 300) / 100f)
@@ -300,7 +352,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                 }
             }
             if (prefs.widgetVisual == "Bolt" || prefs.batteryIconStyle == "Bolt") {
-                val size = 216
+                val size = 192
                 val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
                 val canvas = Canvas(bmp)
                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg }
@@ -328,7 +380,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
         /** One animation frame. Phase comes from the clock, so every
          *  placed widget stays in sync. Styles: Pulse/Wave/Orbit/Glow. */
         fun animIconBitmap(level: Int, fg: Int, style: String, phase: Float): Bitmap {
-            val size = 240
+            val size = 192
             val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val cx = size / 2f; val cy = size / 2f
@@ -442,8 +494,8 @@ class BatteryWidgetProvider : AppWidgetProvider() {
                 bgBitmap(baseColor, opacity, prefs.widgetCorner, context,
                     prefs.widgetGradient, useImage,
                     prefs.widgetBgZoom, prefs.widgetBgX, prefs.widgetBgY,
-                    outW = (widthDp * 2).coerceIn(200, 1200),
-                    outH = (heightDp * 2).coerceIn(150, 900)))
+                    outW = (widthDp * 2).coerceIn(200, 640),
+                    outH = (heightDp * 2).coerceIn(150, 480)))
             val lightBg = prefs.widgetStyle == "Light" ||
                 (prefs.widgetStyle == "Colour" && prefs.widgetColor == "White")
             val fg = if (lightBg) 0xFF171D17.toInt() else 0xFFFFFFFF.toInt()
@@ -583,7 +635,7 @@ class BatteryWidgetProvider : AppWidgetProvider() {
          *  Charging stretches are green, discharging stretches amber.
          *  With fewer than two samples it honestly says it is collecting. */
         fun graphBitmap(context: Context, fg: Int, chargingNow: Boolean): Bitmap {
-            val w = 640; val h = 150
+            val w = 480; val h = 120
             val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
             val now = System.currentTimeMillis()

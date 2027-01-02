@@ -203,7 +203,10 @@ private fun BatteryRockApp() {
                 snapshot = BatterySnapshot.read(ctx)
             }
         }
-        context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        androidx.core.content.ContextCompat.registerReceiver(
+            context, receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
+        )
         prefs.recordSample(snapshot)
         prefs.makeHookPrefsReadable()
         onDispose { runCatching { context.unregisterReceiver(receiver) } }
@@ -3363,6 +3366,34 @@ private fun HealthGraphCard(samples: List<BatterySample>, snapshot: BatterySnaps
     }
 }
 
+/** Store a sampled copy of a picked widget image. Keeping the original
+ *  full-size photo and decoding it for every widget frame caused
+ *  background OOM crashes on real phones. */
+private fun saveSampledWidgetImage(
+    context: Context, uri: Uri, dest: java.io.File, maxDim: Int
+): Boolean = runCatching {
+    val bounds = android.graphics.BitmapFactory.Options()
+        .apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use {
+        android.graphics.BitmapFactory.decodeStream(it, null, bounds)
+    }
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching false
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= maxDim ||
+        bounds.outHeight / (sample * 2) >= maxDim
+    ) sample *= 2
+    val bitmap = context.contentResolver.openInputStream(uri)?.use {
+        android.graphics.BitmapFactory.decodeStream(
+            it, null,
+            android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+        )
+    } ?: return@runCatching false
+    dest.outputStream().use {
+        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it)
+    }
+    true
+}.getOrDefault(false)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
@@ -3475,12 +3506,8 @@ private fun SettingsScreen(
     }
     val widgetIconLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            val copied = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BatteryWidgetProvider.iconPhotoFile(context).outputStream()
-                        .use { output -> input.copyTo(output) }
-                } != null
-            }.getOrDefault(false)
+            val copied = saveSampledWidgetImage(
+                context, uri, BatteryWidgetProvider.iconPhotoFile(context), 512)
             if (copied) { widgetIconPhoto = true; prefs.widgetIconPhoto = true; widgetChanged() }
         }
     }
@@ -3488,12 +3515,8 @@ private fun SettingsScreen(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val copied = runCatching {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    BatteryWidgetProvider.bgImageFile(context).outputStream()
-                        .use { output -> input.copyTo(output) }
-                } != null
-            }.getOrDefault(false)
+            val copied = saveSampledWidgetImage(
+                context, uri, BatteryWidgetProvider.bgImageFile(context), 1024)
             if (copied) {
                 widgetBgImage = true
                 prefs.widgetBgImage = true

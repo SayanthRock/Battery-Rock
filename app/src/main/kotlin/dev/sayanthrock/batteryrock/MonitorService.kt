@@ -58,20 +58,39 @@ class MonitorService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
-        createChannels()
-        val notification = buildNotification(BatterySnapshot.read(this))
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(
-                NOTIFICATION_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        val started = CrashLog.guard(this, "MonitorService.startForeground") {
+            createChannels()
+            val notification = buildNotification(BatterySnapshot.read(this))
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                )
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            true
+        } ?: false
+        if (!started) { stopSelf(); return }
+        CrashLog.guard(this, "MonitorService.registerReceiver") {
+            ContextCompat.registerReceiver(
+                this, batteryReceiver,
+                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED
             )
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
+            receiverRegistered = true
         }
-        registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        receiverRegistered = true
         onBatteryChanged()
+    }
+
+    // Android 15 dataSync foreground services have a time limit. Stop
+    // cleanly when the system says time is up instead of being killed
+    // with ForegroundServiceDidNotStopInTimeException.
+    override fun onTimeout(startId: Int) {
+        CrashLog.record(this, "MonitorService.onTimeout",
+            IllegalStateException("Foreground service time limit reached"))
+        stopSelf(startId)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -98,12 +117,18 @@ class MonitorService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     private fun onBatteryChanged() {
+        CrashLog.guard(this, "MonitorService.onBatteryChanged") {
+            onBatteryChangedInternal()
+        }
+    }
+
+    private fun onBatteryChangedInternal() {
         val snapshot = BatterySnapshot.read(this)
         prefs.recordSample(snapshot)
         checkAlerts(snapshot)
 
         val manager = getSystemService(NotificationManager::class.java)
-        manager?.notify(NOTIFICATION_ID, buildNotification(snapshot))
+        runCatching { manager?.notify(NOTIFICATION_ID, buildNotification(snapshot)) }
         BatteryWidgetProvider.updateAll(this)
         updateOverlay(snapshot)
         animHandler.removeCallbacks(animRunnable)
@@ -302,7 +327,7 @@ class MonitorService : Service() {
             .setVibrate(longArrayOf(0, 250, 150, 250))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .build()
-        getSystemService(NotificationManager::class.java)?.notify(id, notification)
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(id, notification) }
     }
 
     private fun createChannels() = ensureChannels(this)
