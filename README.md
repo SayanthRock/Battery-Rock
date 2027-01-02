@@ -1,120 +1,80 @@
-<div align="center">
-
 # Battery-Rock
 
-### An Xposed Module for advanced battery health, RAM/ROM status, and performance insights
+A real battery companion for Android (OPPO / realme / OnePlus and others).
+Version 2.0.0 is a complete rewrite: the old app code was removed entirely.
 
-**Battery status · RAM pressure · ROM storage · Phone performance level · Premium dark UI**
+## Honest by design
 
-[![Battery-Rock](https://img.shields.io/badge/Battery--Rock-v1.1.0-818CF8?style=for-the-badge&logo=android&logoColor=white)](https://github.com/SayanthRock/Battery-Rock)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](https://kotlinlang.org/)
-[![Android](https://img.shields.io/badge/Android-12%2B-22C55E?style=for-the-badge&logo=android)](https://developer.android.com/)
-[![Releases](https://img.shields.io/badge/GitHub-Releases-111827?style=for-the-badge&logo=github)](https://github.com/SayanthRock/Battery-Rock/releases)
-[![Xposed](https://img.shields.io/badge/Xposed-Module-E91E63?style=for-the-badge&logo=xda-developers&logoColor=white)](#)
+- Every number is **real device data** from Android, a **labelled
+  calculation** (for example wattage from voltage × current), or an honest
+  **"Unknown / Not provided"**. No fake percentages, no assumed 5000 mAh
+  capacity, no hard-coded widget values, no dead buttons.
+- Android does not give per-app mAh to normal apps, so the Apps tab shows
+  real foreground time and share of screen time instead of inventing mAh.
+- Without root, no app can magically improve backup. The Improve tab shows
+  your phone's **live** settings (Battery Saver, refresh rate, screen
+  timeout, Data Saver, location mode, …) and opens the real system
+  Settings screen for each one.
 
-Battery-Rock is a powerful Android Xposed Module designed to provide deep system insights and optimize device performance, specifically tailored for OPPO, Realme, and OnePlus devices. It features a comprehensive dashboard for monitoring battery health, charging status, temperature, estimated capacity, RAM pressure, internal ROM storage, and overall phone performance levels.
+## Features
 
-</div>
+- **Home** — live level ring, status, power source, temperature, health,
+  voltage, current, calculated wattage, charge counter, cycle count
+  (Android 14+), Android's own time-to-full estimate.
+- **Improve** — live checks with one-tap system Settings for Battery Saver,
+  battery usage/standby bucket, Data Saver, screen timeout, brightness,
+  refresh rate, dark theme, Wi-Fi, Bluetooth, location, auto-sync.
+- **Apps** — real 24-hour foreground time per app (Usage Access), share of
+  screen time, last used, tap through to App info.
+- **History** — real recorded samples, drain %/hour and charging %/hour
+  measured on your phone, level chart. Measure overnight drain before and
+  after a change to see what actually helped.
+- **Monitoring & alerts** — optional event-driven foreground service (no
+  polling), charge alert (50–100%), temperature alert (35–50 °C).
+- **Widget** — real level, status and temperature; tap opens the app.
+- **Appearance** — Material 3, dynamic colour, System/Light/Dark,
+  bottom navigation on phones and a navigation rail on wide screens,
+  proper dp/sp scaling and large touch targets.
 
----
+## Optional root / LSPosed hooks
 
-## ⚠️ Prerequisites
+Battery-Rock is also an LSPosed module. **Every hook is off by default**
+and has its own switch in Settings:
 
-Before installing Battery-Rock, ensure your device meets the following requirements:
+1. **Block telemetry jobs** — drops background jobs from telemetry
+   packages (Oplus/Realme/OnePlus analytics).
+2. **Throttle telemetry alarms** — those packages can wake the phone at
+   most once every 30 minutes.
+3. **Cap telemetry wakelocks** — inside telemetry apps only, wakelocks
+   longer than 10 minutes are capped at 10 minutes.
 
-- **Root Access:** Your device must be rooted (e.g., via Magisk or KernelSU).
-- **Xposed Framework:** An Xposed-compatible framework must be installed and active (LSPosed is highly recommended).
-- **Supported OS:** Android 12 or higher (API 31+).
+Safety: SystemUI is never hooked (calls/notifications must not break),
+ROM-update packages are never blocked (system updates must arrive), and
+each hook is isolated so a ROM change skips only that hook.
+Recommended scope is in `app/src/main/res/xml/scope.xml`.
+Restart the scoped apps (or reboot) after changing hook switches.
 
----
+Without root + LSPosed the switches do nothing, and the app says so.
+Everything else works without root.
 
-## ⚡ Features
+## Build
 
-### 🔋 Battery & System Dashboard
-- **Battery Analytics:** View live battery percentage, charging state, health, temperature, voltage, and power source.
-- **Capacity Estimate:** Displays estimated battery capacity when the Android system exposes sufficient data.
-- **RAM Pressure Monitoring:** Track available RAM, total RAM, and estimated RAM load in real-time.
-- **ROM Storage Insights:** Monitor internal storage free space, total size, and usage percentage.
-- **Performance Level:** Calculates a comprehensive phone performance score based on CPU, Android API, RAM, ROM, and memory class.
-- **Recommended Tuning Profile:** Suggests Safe, Balanced, Smooth, or Performance profiles based on live device telemetry.
-- **Safe Fallbacks:** Intelligently handles hidden memory, storage, or system properties by displaying `Unknown` rather than causing app crashes.
-- **Widgets:** Includes a variety of customizable home screen widgets (Minimal, Details, Dashboard, Health, Monitor) for quick access to stats.
+- Android Studio, or Gradle 8.9+ with JDK 17:
+  `gradle :app:assembleDebug`
+- CI (`.github/workflows/android.yml`) builds a debug APK artifact on
+  every pull request.
+- The release build type is signed with the debug key because no release
+  keystore is stored in this repository. The owner must add a real
+  keystore through GitHub Secrets before publishing anywhere.
 
-### 🛠 Xposed Capabilities
-As an Xposed module, Battery-Rock hooks into the system framework to provide advanced capabilities beyond standard applications:
-- **Telemetry Control:** Hooks to manage and optimize background system telemetry.
-- **Wakelock Management:** Guards against excessive wakelocks to improve standby battery life.
-- **ROM Adaptive Engine:** Dynamically adjusts behaviors based on the specific ROM (ColorOS, OxygenOS, RealmeUI) detected.
+## Permissions
 
----
+- `POST_NOTIFICATIONS` — monitoring/alert notifications (asked only when
+  you turn them on).
+- `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` — the optional
+  monitoring service.
+- `PACKAGE_USAGE_STATS` — special access you grant in Settings, only for
+  the Apps tab's real foreground times.
 
-## 📥 Installation
-
-1. Download the latest APK from the [Releases page](https://github.com/SayanthRock/Battery-Rock/releases).
-   - *Recommended file: `Battery-Rock-v1.1.0.apk`*
-2. Install the APK on your device.
-3. Open your Xposed manager (e.g., LSPosed).
-4. Enable the **Battery-Rock** module.
-5. Select the recommended system frameworks/apps in the module scope (if not automatically selected).
-6. **Reboot your device** for the hooks to apply.
-
----
-
-## 🚀 Latest Update: v1.1.0
-
-This update significantly improves **RAM, ROM, and performance level detection**, providing clearer insights into device capabilities, storage pressure, and recommended tuning profiles.
-
-| Area | Status |
-|---|---|
-| APK version | `1.1.0` |
-| Version code | `11` |
-| Minimum Android | Android 12 / API 31 |
-| Target SDK | Android 15 / API 35 |
-| UI style | Premium dark glass dashboard |
-
-**What's New in v1.1.0:**
-- Added real RAM diagnostics (Total, Available, Load %).
-- Added internal ROM storage diagnostics (Total, Free, Used %).
-- Improved performance scoring algorithm.
-- Added recommended profile cards (Safe, Balanced, Smooth, Performance).
-- Added RAM/ROM smart-control UI section.
-- Safer fallback values for restrictive ROMs.
-
----
-
-## 🛠 Building from Source
-
-### Requirements
-- JDK 17
-- Android SDK 35
-- Gradle 8.9
-- Kotlin 2.0.21
-
-### Local Build
-To build a release APK locally, run:
-```bash
-gradle :app:assembleRelease
-```
-The output APK will be located at: `app/build/outputs/apk/release/`
-
-### Automated Workflows
-This repository utilizes GitHub Actions for automated builds:
-- `.github/workflows/auto-release-apk.yml`: Automatically builds and publishes a GitHub Release when code is pushed to `main` or a tag is created.
-- `.github/workflows/manual-release-apk.yml`: Allows manual triggering to build an APK and upload it as a workflow artifact.
-
----
-
-## 🛟 Troubleshooting
-
-- **Battery-Rock keeps stopping:** Ensure you are running v1.0.8 or newer (v1.1.0 recommended), which includes startup fixes.
-- **RAM or ROM status shows Unknown:** Some aggressive ROM builds hide memory or storage properties. Battery-Rock is designed to show fallback values instead of crashing in these scenarios.
-- **Module not working:** Double-check that the module is enabled in your Xposed manager and that you have rebooted your device.
-- **App opens but status shows inactive:** The dashboard can function passively. Ensure you have the latest release and that Xposed is actively hooking the system.
-
----
-
-## ⚠️ Safety Note & Disclaimer
-
-Battery-Rock interacts deeply with your system framework. It is designed for testing and use on devices you own and control. Device behavior can vary significantly depending on your specific ROM version, installed packages, and system settings.
-
-**Use at your own risk.** Test carefully before relying on it for daily use. The developers are not responsible for any bootloops, data loss, or device instability.
+No internet permission, no Bluetooth permissions, no exact-alarm
+permission, no analytics.
